@@ -97,10 +97,10 @@ if ((MEM_MB < 3500)); then step_warn "$hw - below the 4 GB recommendation; inges
 step "Checking storage"
 need_mb=1500
 for d in /opt /var; do
-  free_mb=$(df -P -k "$d" | awk 'NR==2{printf "%d", $4 / 1024}')
+  free_mb=$(free_mb_of "$d")
   ((free_mb >= need_mb)) || die "Only ${free_mb} MB free on $d; at least ${need_mb} MB is required (4 GB+ recommended)."
 done
-free_var=$(df -P -k /var | awk 'NR==2{printf "%d", $4 / 1024}')
+free_var=$(free_mb_of /var)
 if [[ "$ROOT_DEV" == /dev/mmcblk* ]]; then
   step_warn "running from a microSD card (${free_var} MB free). An SSD is strongly recommended for continuous database writes"
 elif ((free_var < 4096)); then

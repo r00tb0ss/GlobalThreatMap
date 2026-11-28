@@ -3,7 +3,7 @@
 #   scripts/build-release.sh            -> dist/global-threat-intel-<v>.tar.gz          (online installer)
 #                                          dist/global-threat-intel-<v>-offline.tar.gz  (bundled wheels + GeoIP)
 #                                          dist/SHA256SUMS and a .sha256 next to each archive
-# The offline bundle contains CPython 3.11-3.13 wheels for x86_64 and aarch64, so it installs with no
+# The offline bundle contains CPython 3.11-3.14 wheels for x86_64 and aarch64, so it installs with no
 # internet access on Ubuntu 24.04+ (amd64/arm64) and Raspberry Pi OS 64-bit.
 set -euo pipefail
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -35,7 +35,7 @@ tar --owner=0 --group=0 --numeric-owner --sort=name -czf "$OUT/$NAME.tar.gz" -C 
 
 echo "== offline package"
 # exactly the locked, hash-verified wheels for every supported Python/arch (never re-resolved)
-for py in 311 312 313; do
+for py in 311 312 313 314; do   # keep in step with MIN_PY_MINOR..MAX_PY_MINOR (scripts/lib.sh)
   for arch in x86_64 aarch64; do
     "$PY" -m pip download -q --disable-pip-version-check --require-hashes --only-binary=:all: --no-deps \
       --platform "manylinux2014_$arch" --python-version "$py" --implementation cp \

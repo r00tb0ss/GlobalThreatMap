@@ -13,7 +13,7 @@ while (($#)); do case "$1" in --auto) AUTO=1 ;; --out) OUT="${2:?}"; shift ;; -h
 [[ -f "$DATA_DIR/gti.db" ]] || die "No database at $DATA_DIR/gti.db."
 LOG_FILE="$LOG_DIR/backup.log"
 install -d -m 0750 "$LOG_DIR"
-free_mb=$(df -Pm "$BACKUP_DIR" 2>/dev/null | awk 'NR==2{print $4}' || echo 0)
+free_mb=$(free_mb_of "$BACKUP_DIR")
 db_mb=$(( $(stat -c %s "$DATA_DIR/gti.db") / 1048576 + 1 ))
 (( free_mb > db_mb * 2 + 50 )) || die "Not enough free space for a backup (${free_mb} MB free, need ~$((db_mb * 2 + 50)) MB)."
 if [[ -n "$OUT" ]]; then

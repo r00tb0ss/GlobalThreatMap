@@ -25,7 +25,7 @@ else bad "dashboard not responding on port $port"; fi
 if db="$(admin health-db --human "${FULL[@]}" 2>&1)"; then echo "$db"
 else bad "database check failed: $db"; fi
 ls "$GEOIP_DIR"/dbip-city-lite*.mmdb >/dev/null 2>&1 && ok "GeoIP database present" || note "GeoIP database missing (sudo gti update-geoip)"
-free_mb=$(df -Pm "$DATA_DIR" | awk 'NR==2{print $4}')
+free_mb=$(free_mb_of "$DATA_DIR")
 if ((free_mb < 500)); then bad "only ${free_mb} MB free on $DATA_DIR"; elif ((free_mb < 2048)); then note "${free_mb} MB free on $DATA_DIR"; else ok "${free_mb} MB free on $DATA_DIR"; fi
 mem="$(systemctl show "$SERVICE" -p MemoryCurrent --value 2>/dev/null)"; max="$(systemctl show "$SERVICE" -p MemoryMax --value 2>/dev/null)"
 [[ "$mem" =~ ^[0-9]+$ ]] && ok "service memory $((mem / 1048576)) MB (limit $([[ "$max" =~ ^[0-9]+$ ]] && echo "$((max / 1048576)) MB" || echo "$max"))"

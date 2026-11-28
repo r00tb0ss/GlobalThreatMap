@@ -20,7 +20,7 @@ UNITS=("${APP_NAME}.service" "${APP_NAME}-backup.service" "${APP_NAME}-backup.ti
        "${APP_NAME}-geoip.service" "${APP_NAME}-geoip.timer")
 CLI="/usr/local/sbin/gti"
 MIN_PY_MINOR=11
-MAX_PY_MINOR=13
+MAX_PY_MINOR=14
 
 if [[ -t 1 ]]; then C_OK=$'\e[32m'; C_ERR=$'\e[31m'; C_WARN=$'\e[33m'; C_DIM=$'\e[2m'; C_B=$'\e[1m'; C_0=$'\e[0m'
 else C_OK=; C_ERR=; C_WARN=; C_DIM=; C_B=; C_0=; fi
@@ -56,6 +56,10 @@ step_ok()   { printf ' %sOK%s%s\n' "$C_OK" "$C_0" "${1:+ ${C_DIM}($1)${C_0}}"; }
 step_warn() { printf ' %sWARN%s %s\n' "$C_WARN" "$C_0" "$1"; WARNINGS+=("$1"); log "WARN $1"; }
 
 require_root() { [[ $EUID -eq 0 ]] || die "Run with sudo: sudo $0 $*"; }
+
+# Free space in MB on the filesystem holding $1. Uses only "df -P -k" (POSIX): GNU df and the uutils df of
+# Ubuntu 25.10+ both accept it; uutils rejects "-m" ("unexpected argument -m"). Prints 0 if df fails.
+free_mb_of() { df -Pk "$1" 2>/dev/null | awk 'NR==2{print int($4/1024); ok=1} END{if(!ok)print 0}'; }
 
 acquire_lock() {
   exec 9>/run/${APP_NAME}.lock
@@ -115,7 +119,7 @@ choose_profile() {
 
 python_bin() {   # prints path of a supported python3, or nothing
   local p
-  for p in python3 python3.13 python3.12 python3.11; do
+  for p in python3 python3.14 python3.13 python3.12 python3.11; do
     if command -v "$p" >/dev/null 2>&1; then
       local minor; minor="$("$p" -c 'import sys;print(sys.version_info[1] if sys.version_info[0]==3 else 0)' 2>/dev/null || echo 0)"
       if (( minor >= MIN_PY_MINOR && minor <= MAX_PY_MINOR )); then command -v "$p"; return 0; fi

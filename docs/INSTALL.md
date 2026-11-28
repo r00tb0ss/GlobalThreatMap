@@ -4,13 +4,15 @@
 
 | Platform | Status |
 |---|---|
-| Ubuntu Server 24.04 LTS or newer, x86-64 | Supported. Installer tested (see TEST-REPORT.md) |
+| Ubuntu Server 24.04 LTS or newer, x86-64 | Supported. Installer tested on 24.04 and 26.04 (see TEST-REPORT.md) |
+| Ubuntu 25.10 / 26.10 (uutils coreutils, Python 3.14) | Supported since 1.2.1. Tested on 26.04 with the uutils `df` that 26.10 uses; 26.10 itself not yet confirmed |
 | Ubuntu Server 24.04 LTS or newer, ARM64 | Supported by design. ARM64 wheels are pinned by hash; **not yet tested on hardware** |
 | Raspberry Pi OS 64-bit (Debian 12 "bookworm" or newer) | Supported by design. **Not yet tested on hardware** |
 | Raspberry Pi 4 / Pi 5 | Supported by design. **Not yet tested on hardware** |
 | 32-bit OS (armhf), Pi 3 or older, non-systemd systems | Refused by the installer with an explanation |
 
-Python 3.11 to 3.13 from the OS is used (Ubuntu 24.04: 3.12, Pi OS bookworm: 3.11, trixie: 3.13).
+Python 3.11 to 3.14 from the OS is used (Ubuntu 24.04: 3.12, Ubuntu 26.04/26.10: 3.14, Pi OS bookworm: 3.11,
+trixie: 3.13).
 Every Python package installs from a prebuilt wheel (`--only-binary`, `--require-hashes`), so no compiler
 is needed and nothing is built on the Pi.
 

@@ -87,7 +87,7 @@ rest keeps working. See [docs/DATA-SOURCES.md](docs/DATA-SOURCES.md) for exactly
 |---|---|---|
 | OS | Ubuntu Server 24.04+ (x86-64 / ARM64) or Raspberry Pi OS 64-bit (bookworm or newer), with systemd | |
 | Hardware | 2 GB RAM, 1.5 GB free disk | Raspberry Pi 5 / 4 with 4 GB+, or any small server; SSD rather than microSD |
-| Python | 3.11 to 3.13 from the OS (the installer adds `python3-venv` if needed) | |
+| Python | 3.11 to 3.14 from the OS (the installer adds `python3-venv` if needed) | |
 | Network | Outbound HTTPS to the feeds; about 200 MB/day download with every source on | |
 
 **Tested status:** the installer, updates, rollback, backup/restore and uninstall were tested end to end on Ubuntu

@@ -1,4 +1,4 @@
-# Test report: Global Threat Intelligence Platform 1.2.0
+# Test report: Global Threat Intelligence Platform 1.2.1
 
 Date: 2026-11-18. Tested application version: **1.2.0** (release archives in `dist/`, checksums in `dist/SHA256SUMS`).
 1.1.0 added the Check Point and Radware arc sources; 1.2.0 adds the "What this IP is doing" panel, host details (reverse DNS, network blocks, neighbours), blocklist.de
@@ -37,9 +37,11 @@ fresh), and there is no real network interface or router in front of it.
 | 32-bit / non-systemd / Ubuntu < 24.04 | Refusal logic present; refusal paths **not executed** on such systems |
 
 What *was* verified for ARM64: `pip download --only-binary --platform manylinux2014_aarch64` resolved every dependency for
-CPython 3.11, 3.12 and 3.13 (no source builds needed), and those wheels are bundled in the offline package.
+CPython 3.11, 3.12, 3.13 and (since 1.2.1) 3.14 (no source builds needed), and those wheels are bundled in the offline package.
 
-## Automated tests: 88 passed, 0 failed (1.2.0)
+## Automated tests: 91 passed, 0 failed (1.2.1)
+
+Run on Windows/Python 3.13 and on Ubuntu 26.04/Python 3.14 (1.2.1); 1.2.0 also on Ubuntu 24.04/Python 3.12.
 
 Run on Windows/Python 3.13 and on Ubuntu/Python 3.12 against the hash-locked dependencies.
 Coverage: feed parsers (valid/invalid/format change), IPv4/IPv6/mapped/private filtering, scoring known cases, auth
@@ -109,6 +111,27 @@ no third-party URLs, vendored-file integrity. `shellcheck -S warning` is clean o
     replay). They now load at start and refresh every minute.
 21. Replay was on by default and labelled "last 24h", but replayed arcs only covered the last hour and looped. Live
     is now the default; replay is labelled as a loop of recorded data with its real time ranges.
+
+## 1.2.1: Ubuntu 25.10+ (uutils coreutils) and Python 3.14
+
+Reported by the owner: `sudo ./install.sh` on **Ubuntu 26.10** stopped at step 3 with
+`df: unexpected argument '-m'`. Ubuntu 25.10+ ships the uutils (Rust) coreutils; its `df` rejects `-m` (GNU-only).
+Ubuntu 26.04/26.10 also ship **Python 3.14**, which 1.2.0 refused, so the install would then have stopped at step 5.
+
+Test system: a fresh **Ubuntu 26.04.1 LTS** WSL 2 distro (x86_64, systemd, Python 3.14.4). On 26.04 `/usr/bin/df` is
+still GNU (`gnudf`) while most other coreutils are already uutils 0.8.0, so `df` was pointed at the uutils `df` to
+match 26.10. The uutils `df` reproduced the exact error, and accepts `-P -k`.
+
+| Test | Result |
+|---|---|
+| uutils df 0.8.0 options | `-m` / `-Pm` rejected (same error as reported); `-Pk`, `-P -B1M` accepted |
+| Fresh online install from a clone of the 1.2.1 commit (uutils df, Python 3.14.4) | **Pass**: 13/13 steps in 26 s; python3-venv added automatically; all 8 sources healthy; `gti backup` (free-space check) OK; no journal warnings |
+| Hash-locked dependency install on Python 3.14 | **Pass** (same package versions as 1.2.0; 6 added wheel hashes for cp314 x86_64/aarch64) |
+| Unit tests on Python 3.14.4 | **Pass**: 91 |
+| `shellcheck -S warning` (0.11.0) | clean |
+| Complete uninstall, then **offline** install with all outbound traffic blocked (nftables) | **Pass**: 13/13 steps, bundled GeoIP used, cp314 native wheels loaded, feeds honestly "never succeeded" |
+| Ubuntu **26.10** itself | **Not tested directly** (no 26.10 image available): covered by 26.04 + uutils df. The owner's re-run on 26.10 is the confirming test |
+| Upgrade 1.2.0 → 1.2.1 on Ubuntu 24.04 | **Not re-run** (the earlier 24.04 test systems were lost when a temporary folder was cleared). The only update-path change is the free-space check, which is exercised by install and backup above |
 
 ## 1.2.0: IP activity, exploits, AI-software attacks (gti-test, upgraded from 1.1.0)
 

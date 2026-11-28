@@ -4,3 +4,5 @@ pydantic==2.14.3
 uvicorn==0.54.0
 websockets==17.4
 maxminddb==3.3.0
+# transitive, pinned to the version tested with 1.2.0
+annotated-doc==0.0.6

@@ -132,7 +132,7 @@ trap 'printf "\nInterrupted.\n" >&2; rollback' INT TERM
 step "Checking system compatibility"
 detect_platform; check_platform
 python_bin >/dev/null || die "Python 3.${MIN_PY_MINOR}-3.${MAX_PY_MINOR} required."
-free_mb=$(df -Pm /opt | awk 'NR==2{print $4}'); ((free_mb > 600)) || die "Only ${free_mb} MB free on /opt."
+free_mb=$(free_mb_of /opt); ((free_mb > 600)) || die "Only ${free_mb} MB free on /opt."
 step_ok "$OS_NAME, $DPKG_ARCH"
 
 step "Backing up database and configuration"
