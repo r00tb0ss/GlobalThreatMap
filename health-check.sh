@@ -16,7 +16,7 @@ echo "Global Threat Intelligence Platform health"
 [[ -L "$CURRENT" ]] && ok "installed: v$(pkg_version "$CURRENT") at $(readlink -f "$CURRENT")" || { bad "not installed"; exit 1; }
 systemctl is-active --quiet "$SERVICE" && ok "service running" || bad "service not running (journalctl -u $SERVICE)"
 systemctl is-enabled --quiet "$SERVICE" && ok "starts at boot" || bad "service not enabled at boot"
-for t in "${APP_NAME}-backup.timer" "${APP_NAME}-geoip.timer"; do
+for t in "${APP_NAME}-backup.timer" "${APP_NAME}-geoip.timer" "${APP_NAME}-autoupdate.timer" "${APP_NAME}-autoupdate.path"; do
   systemctl is-active --quiet "$t" && ok "$t active" || note "$t not active"
 done
 port="$(conf_get GTI_PORT 8080)"

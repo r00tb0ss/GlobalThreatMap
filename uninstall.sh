@@ -53,7 +53,8 @@ rm -f "$CLI" "/run/${APP_NAME}.lock.unused"
 echo "Removing application files ($PREFIX)..."
 added_pkgs=()
 [[ -f "$DATA_DIR/.installer-added-packages" ]] && mapfile -t added_pkgs < <(sort -u "$DATA_DIR/.installer-added-packages")
-rm -rf "$PREFIX"
+rm -rf "$PREFIX" "/var/lib/${APP_NAME}-updater"   # updater status (no user data)
+rm -f "$DATA_DIR/update-request"
 
 if ((COMPLETE)); then
   echo "Deleting data, configuration and logs..."

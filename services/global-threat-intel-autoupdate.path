@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the updater when "Check now" or "Update now" is pressed in the dashboard
+
+[Path]
+# written by the (unprivileged) dashboard service; the root updater reads one word from it and deletes it
+PathExists=/var/lib/global-threat-intel/update-request
+Unit=global-threat-intel-autoupdate.service
+
+[Install]
+WantedBy=paths.target

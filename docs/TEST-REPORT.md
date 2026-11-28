@@ -1,4 +1,4 @@
-# Test report: Global Threat Intelligence Platform 1.3.0
+# Test report: Global Threat Intelligence Platform 1.4.0
 
 Date: 2026-11-18. Tested application version: **1.2.0** (release archives in `dist/`, checksums in `dist/SHA256SUMS`).
 1.1.0 added the Check Point and Radware arc sources; 1.2.0 adds the "What this IP is doing" panel, host details (reverse DNS, network blocks, neighbours), blocklist.de
@@ -39,7 +39,7 @@ fresh), and there is no real network interface or router in front of it.
 What *was* verified for ARM64: `pip download --only-binary --platform manylinux2014_aarch64` resolved every dependency for
 CPython 3.11, 3.12, 3.13 and (since 1.2.1) 3.14 (no source builds needed), and those wheels are bundled in the offline package.
 
-## Automated tests: 94 passed, 0 failed (1.3.0)
+## Automated tests: 96 passed, 0 failed (1.4.0)
 
 Run on Windows/Python 3.13 and on Ubuntu 26.04/Python 3.14 (1.2.1); 1.2.0 also on Ubuntu 24.04/Python 3.12.
 
@@ -111,6 +111,26 @@ no third-party URLs, vendored-file integrity. `shellcheck -S warning` is clean o
     replay). They now load at start and refresh every minute.
 21. Replay was on by default and labelled "last 24h", but replayed arcs only covered the last hour and looped. Live
     is now the default; replay is labelled as a loop of recorded data with its real time ranges.
+
+## 1.4.0: automatic updates from GitHub, version in the UI
+
+End-to-end on Ubuntu 26.04 (uutils df, Python 3.14) against the **real** GitHub repository. To have a newer release
+to update to, a **test-only** build of the 1.4.0 code labelled 1.2.9 (never published) was installed fresh; the
+latest published release was v1.3.0.
+
+| Test | Result |
+|---|---|
+| Fresh install: autoupdate timer and path unit enabled and active; `gti health` lists them | **Pass** |
+| Request file replaced by a symlink to `/etc/shadow` (as the service user) | **Pass**: link deleted, `/etc/shadow` unchanged, treated as a plain "check" |
+| "Check now" request | **Pass**: "Update available: v1.2.9 -> v1.3.0", nothing installed |
+| Daily run in mode "check and notify" / mode "off" | **Pass**: notify only / "checks are off" |
+| Tampered download (a curl wrapper flipped one byte of the archive) | **Pass**: "Checksum verification FAILED", nothing changed, service kept running |
+| "Update now" request: real download of v1.3.0 from github.com | **Pass** in 14 s: checksum ok, pre-update backup, update, healthy; all 41,405 indicators kept |
+| Version in the top bar and Settings -> Updates (dev server) | **Pass** (shows that updates are handled by the installed server) |
+| Not tested | Mode "install automatically" waiting for the real daily timer (same code path as the tested request, triggered by the timer instead); updating *to* a release that itself contains the updater (needs a published release newer than 1.4.0) |
+
+Servers running 1.3.0 or older do not have the updater yet: update them to 1.4.0 once by hand (`git pull` and
+`sudo ./update.sh`, or `sudo gti update <1.4.0 package>`); later releases can then come automatically.
 
 ## 1.3.0: host lookups (Shodan InternetDB, GreyNoise, RDAP) and clickable arcs
 

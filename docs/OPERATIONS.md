@@ -33,6 +33,41 @@ failure it switches back, restores the pre-update database, restarts the old ver
 Configuration, API keys, accounts, settings and all history are preserved. Downgrades are refused; use a
 backup instead.
 
+### Which version is installed
+
+The version is shown next to the name in the dashboard's top bar, and in **Settings → Updates**. On the server:
+`sudo gti version` or the first line of `sudo gti health`.
+
+### Automatic updates from GitHub (since 1.4.0)
+
+**Settings → Updates** controls a root updater service that checks this project's GitHub releases
+(`GTI_UPDATE_REPO` in `gti.env`, default `r00tb0ss/GlobalThreatMap`):
+
+| Mode | What happens |
+|---|---|
+| Off | No checks (the **Check now** button still works) |
+| Check daily and notify me (default) | Once a day it checks the latest release; when a newer one exists the top bar shows **Update available** and Settings offers **Update now** |
+| Check daily and install automatically | The daily check also installs a newer release |
+
+An install, automatic or from **Update now**, works like this:
+1. Only the release package `global-threat-intel-<v>.tar.gz` and its `.sha256` are downloaded, over HTTPS, and only
+   from `https://github.com/<repo>/releases/download/`.
+2. The package must match its SHA-256 checksum, or it is discarded.
+3. Only a **newer** version is installed.
+4. The normal updater above then runs: backup, side-by-side install, migrations, restart, health check, and
+   **automatic rollback** on failure.
+
+The dashboard follows progress and reloads when the new version is running.
+
+From the command line: `sudo gti auto-update --check` checks only, and `sudo gti auto-update --install` installs the
+latest release now. The result is shown in Settings and kept in `/var/lib/global-threat-intel-updater/status.json`;
+logs are in `/var/log/global-threat-intel/auto-update-*.log`. Units: `global-threat-intel-autoupdate.timer` (daily,
+around 04:15 to 05:15) and `global-threat-intel-autoupdate.path` (reacts to the dashboard buttons).
+
+**Security note.** The SHA-256 check proves the package arrived intact and is the one published in the release. It
+does not protect against someone who takes over the GitHub account and publishes a malicious release with a matching
+checksum. That is why automatic *installation* is off by default. Release signing can be added later for that case.
+
 ## Backup and restore
 
 ```bash

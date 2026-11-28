@@ -39,7 +39,11 @@ SETTING_DEFS = {   # key: (type, min, max, default)
     "lookup_internetdb": (int, 0, 1, 1),
     "lookup_greynoise": (int, 0, 1, 1),
     "lookup_rdap": (int, 0, 1, 1),
+    # automatic updates from GitHub releases (done by the root updater service): 0 off, 1 check+notify, 2 install
+    "auto_update": (int, 0, 2, 1),
 }
+UPDATE_STATES = {"off", "up_to_date", "available", "installing", "installed", "failed", "error"}
+re_ver = __import__("re").compile(r"\d+\.\d+\.\d+")
 
 
 class Broadcaster:
@@ -743,6 +747,7 @@ def create_app(cfg=None, fetcher=None, journal_reader=None, stream_opener=None, 
                 "retention_days": get_setting_int("retention_days"),
                 "map_max_points": get_setting_int("map_max_points"),
                 "min_score_default": get_setting_int("min_score_default"),
+                "auto_update": get_setting_int("auto_update"),
                 "lookups": {k: {"name": v["name"], "about": v["about"], "enabled": bool(get_setting_int(v["setting"])),
                                 **({"has_key": bool(db.get_setting(v["key_setting"]))} if v.get("key_setting") else {})}
                             for k, v in lookups.PROVIDERS.items()},
@@ -750,6 +755,49 @@ def create_app(cfg=None, fetcher=None, journal_reader=None, stream_opener=None, 
                 "geoip_available": geo.available,
                 "ingest": {"max_indicators_per_source": cfg.max_indicators_per_source,
                            "max_events_per_run": cfg.max_events_per_run}}
+
+    # ---- updates: the root updater (scripts/auto-update.sh) does the work; this service only reads its status
+    # and drops a one-word request file that the updater's systemd .path unit reacts to ----
+    updater_status = os.environ.get("GTI_UPDATER_STATUS", "/var/lib/global-threat-intel-updater/status.json")
+    update_req = os.path.join(cfg.data_dir, "update-request")
+
+    def update_view():
+        import json
+        supported = os.path.isdir(os.path.dirname(updater_status))
+        st = None
+        try:
+            with open(updater_status, encoding="utf-8") as f:
+                raw = json.load(f)
+            if isinstance(raw, dict) and raw.get("state") in UPDATE_STATES:
+                ver = re_ver.fullmatch(str(raw.get("latest") or ""))
+                url = str(raw.get("release_url") or "")
+                st = {"state": raw["state"], "message": str(raw.get("message") or "")[:300],
+                      "latest": ver.group(0) if ver else None,
+                      "release_url": url if url.startswith("https://github.com/") else None,
+                      "checked_at": raw.get("checked_at") if isinstance(raw.get("checked_at"), int) else None,
+                      "log": str(raw.get("log") or "")[:200] or None}
+        except (OSError, ValueError):
+            pass
+        return {"installed": __version__, "mode": get_setting_int("auto_update"), "supported": supported,
+                "status": st, "request_pending": os.path.exists(update_req),
+                "note": None if supported else "Automatic updates are handled by the installed service on Linux "
+                                               "(sudo ./install.sh). This copy runs from source."}
+
+    @app.get("/api/update")
+    def update_get(s=Depends(current)):
+        return update_view()
+
+    @app.post("/api/update/{action}")
+    def update_request(action: str, s=Depends(current_csrf)):
+        if action not in ("check", "install"):
+            raise HTTPException(404, "Unknown action")
+        if not os.path.isdir(os.path.dirname(updater_status)):
+            raise HTTPException(409, "Automatic updates are only available on an installed server.")
+        tmp = update_req + ".tmp"
+        with open(tmp, "w", encoding="ascii") as f:      # one word; the root updater reads nothing else
+            f.write(action + "\n")
+        os.replace(tmp, update_req)
+        return update_view()
 
     @app.get("/api/settings")
     def get_settings(s=Depends(current)):

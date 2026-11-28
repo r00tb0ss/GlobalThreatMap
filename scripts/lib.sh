@@ -17,7 +17,10 @@ LOG_DIR="/var/log/${APP_NAME}"
 SVC_USER="gti"
 SERVICE="${APP_NAME}.service"
 UNITS=("${APP_NAME}.service" "${APP_NAME}-backup.service" "${APP_NAME}-backup.timer"
-       "${APP_NAME}-geoip.service" "${APP_NAME}-geoip.timer")
+       "${APP_NAME}-geoip.service" "${APP_NAME}-geoip.timer"
+       "${APP_NAME}-autoupdate.service" "${APP_NAME}-autoupdate.timer" "${APP_NAME}-autoupdate.path")
+# timers/paths that are enabled and started at install and on every update (idempotent)
+ACTIVATE_UNITS=("${APP_NAME}-backup.timer" "${APP_NAME}-geoip.timer" "${APP_NAME}-autoupdate.timer" "${APP_NAME}-autoupdate.path")
 CLI="/usr/local/sbin/gti"
 MIN_PY_MINOR=11
 MAX_PY_MINOR=14

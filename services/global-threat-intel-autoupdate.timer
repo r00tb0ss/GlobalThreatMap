@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily update check for the Global Threat Intelligence Platform
+
+[Timer]
+OnCalendar=*-*-* 04:15:00
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

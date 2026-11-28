@@ -1,0 +1,11 @@
+[Unit]
+Description=Global Threat Intelligence Platform - check GitHub for updates (and install them if enabled)
+Wants=network-online.target
+After=network-online.target global-threat-intel.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/gti auto-update
+TimeoutStartSec=30min
+Nice=10
+IOSchedulingClass=idle

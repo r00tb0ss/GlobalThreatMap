@@ -12,6 +12,7 @@ case "$cmd" in
   backup)        need_root; exec "$APP/backup.sh" "$@" ;;
   restore)       need_root; exec "$APP/restore.sh" "$@" ;;
   update)        need_root; exec "$APP/update.sh" "$@" ;;
+  auto-update)   need_root; exec "$APP/scripts/auto-update.sh" "$@" ;;
   uninstall)     need_root; tmp="$(mktemp -d)"; cp -a "$APP/uninstall.sh" "$APP/scripts" "$tmp/"; exec "$tmp/uninstall.sh" "$@" ;;
   update-geoip)  need_root
                  "$APP/scripts/update-geoip.sh" --python "$APP/venv/bin/python" "$@"
@@ -34,6 +35,7 @@ usage: sudo gti <command>
   backup                 back up database + configuration now
   restore <file>         restore a backup (current data is backed up first)
   update <file|--check|--url URL>   update to a new release with automatic rollback
+  auto-update [--check|--install]  check GitHub for a newer release (and install it with --install)
   update-geoip           refresh the DB-IP GeoIP/ASN databases
   setup-token            show the one-time token for creating the administrator
   reset-password <user>  set a new password from the console

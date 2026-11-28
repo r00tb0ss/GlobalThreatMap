@@ -111,7 +111,7 @@ PROVIDERS = {
                       not_found={"found": False, "noise": False, "riot": False, "classification": None,
                                  "message": "Not seen scanning the internet by GreyNoise"},
                       about="Whether GreyNoise sees this IP mass-scanning the internet, and if so whether it is a "
-                            "known benign scanner or malicious. No key (limited lookups per day)."),
+                            "known benign scanner or malicious. No key needed, but only ~25 lookups per week without one."),
     "rdap": dict(name="Registry (RDAP / WHOIS)", setting="lookup_rdap",
                  url=lambda ip: "https://rdap.org/ip/" + quote(ip, safe=""),
                  headers={**UA, "Accept": "application/rdap+json, application/json"},

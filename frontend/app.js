@@ -1001,9 +1001,78 @@
   }
 
   // ---------------- settings ----------------
+  // ---------------- updates (performed by the root updater on the server) ----------------
+  function renderUpdate(u) {
+    S.update = u;
+    const st = u.status || {};
+    const when = st.checked_at ? new Date(st.checked_at * 1000).toLocaleString() : null;
+    const avail = u.supported && st.state === "available" && st.latest;
+    let info = "Installed: v" + u.installed + ". ";
+    if (!u.supported) info += u.note || "";
+    else if (u.request_pending) info += "Request sent to the updater…";
+    else if (st.state) info += st.message + (when ? " (checked " + when + ")" : "");
+    else info += "Not checked yet.";
+    if ($("u-info")) {
+      $("u-info").replaceChildren(info, ...(st.release_url && st.latest ? [" ", el("a", { href: st.release_url, target: "_blank", rel: "noopener noreferrer" }, "Release notes for v" + st.latest)] : []));
+      $("u-check").disabled = !u.supported || u.request_pending || st.state === "installing";
+      $("u-install").classList.toggle("hidden", !avail);
+      if (avail) $("u-install").textContent = "Update now to v" + st.latest;
+      if (document.activeElement !== $("s-au")) $("s-au").value = String(u.mode);
+    }
+    const note = $("upd-note");
+    note.classList.toggle("hidden", !avail);
+    if (avail) note.textContent = "Update available: v" + st.latest;
+  }
+  async function loadUpdate() {
+    try { renderUpdate(await api("/api/update")); } catch (_) {}
+  }
+  // after a request, follow the updater until it reports back (the dashboard restarts during an install)
+  async function followUpdate(kind) {
+    const m = $("u-msg"); m.className = "small";
+    const started = Date.now(), before = (S.update && S.update.status && S.update.status.checked_at) || 0;
+    const limit = kind === "install" ? 15 * 60000 : 90000;
+    while (Date.now() - started < limit) {
+      await new Promise((r) => setTimeout(r, 3000));
+      let u;
+      try { u = await api("/api/update"); } catch (_) {
+        m.textContent = kind === "install" ? "Installing: the dashboard is restarting…" : "Waiting for the server…";
+        continue;
+      }
+      if (u.installed !== S.version) {
+        m.textContent = "Updated to v" + u.installed + ". Reloading…";
+        setTimeout(() => location.reload(), 2500); return;
+      }
+      renderUpdate(u);
+      const st = u.status || {};
+      if (st.state === "installing") { m.textContent = st.message; continue; }
+      if (!u.request_pending && (st.checked_at || 0) > before) {
+        if (st.state === "failed" || st.state === "error") { m.textContent = st.message; m.className = "small err"; }
+        else m.textContent = st.message;
+        return;
+      }
+    }
+    m.textContent = "No answer from the updater yet. Check on the server: sudo gti auto-update --check";
+    m.className = "small err";
+  }
+  $("u-check").addEventListener("click", async () => {
+    const m = $("u-msg"); m.className = "small"; m.textContent = "Checking GitHub…";
+    try { renderUpdate(await api("/api/update/check", { method: "POST", body: {} })); followUpdate("check"); }
+    catch (e) { m.textContent = e.message; m.className = "small err"; }
+  });
+  $("u-install").addEventListener("click", async () => {
+    const v = S.update && S.update.status && S.update.status.latest;
+    if (!confirm("Install v" + v + " now?\n\nThe database is backed up first. The dashboard restarts for a few seconds, and the previous version is restored automatically if anything fails.")) return;
+    const m = $("u-msg"); m.className = "small"; m.textContent = "Update requested…";
+    try { renderUpdate(await api("/api/update/install", { method: "POST", body: {} })); followUpdate("install"); }
+    catch (e) { m.textContent = e.message; m.className = "small err"; }
+  });
+  $("upd-note").addEventListener("click", () => show("settings"));
+
   async function loadSettings() {
     try {
       const s = await api("/api/settings"); S.settings = s;
+      $("s-au").value = String(s.auto_update);
+      loadUpdate();
       for (const [id, k] of [["s-ret", "retention_days"], ["s-pts", "map_max_points"], ["s-min", "min_score_default"]]) {
         $(id).value = s[k]; $(id).min = s.limits[k].min; $(id).max = s.limits[k].max;
       }
@@ -1031,6 +1100,7 @@
         map_max_points: parseInt($("s-pts").value, 10), min_score_default: parseInt($("s-min").value, 10), home };
       for (const id of Object.keys((S.settings || {}).lookups || {})) { const cb = $("s-lk-" + id); if (cb) body["lookup_" + id] = cb.checked ? 1 : 0; }
       if ($("s-gnkey").value.trim()) body.greynoise_key = $("s-gnkey").value.trim();
+      body.auto_update = parseInt($("s-au").value, 10);
       const s = await api("/api/settings", { method: "PUT", body });
       S.settings = Object.assign(S.settings || {}, s); $("s-gnkey").value = "";
       $("s-gnkey").placeholder = s.lookups && s.lookups.greynoise && s.lookups.greynoise.has_key ? "Key saved (hidden). Enter a new key to replace" : "Not set";
@@ -1073,12 +1143,15 @@
     setReplay(rp === "1");
     // legend totals, top origins/targets and top exploits: loaded now and refreshed each minute
     // (replay refreshes them itself)
+    loadUpdate();
+    if (!S.updPoll) S.updPoll = setInterval(() => { if (!document.hidden && S.csrf) loadUpdate(); }, 30 * 60000);
     loadFlows();
     if (!S.flowPoll) S.flowPoll = setInterval(() => { if (!S.replay && !document.hidden && S.csrf) loadFlows(); }, 60000);
   }
   (async function boot() {
     try {
       const h = await (await fetch("/api/health")).json();
+      S.version = h.version; $("app-ver").textContent = "v" + h.version;
       if (h.setup_required) return showAuth(true);
       const me = await fetch("/api/me", { credentials: "same-origin" });
       if (me.ok) { S.csrf = (await me.json()).csrf; return start(false); }

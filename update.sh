@@ -156,6 +156,7 @@ step_ok "$(ADMIN_RELEASE="$NEW_REL" admin_root version)"
 
 step "Updating services"
 PROFILE="unchanged"; install_units "$NEW_REL" "512M"
+run systemctl enable --now "${ACTIVATE_UNITS[@]}"   # units added by newer releases (e.g. auto-update)
 step_ok
 
 step "Starting and health-checking"

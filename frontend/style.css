@@ -178,3 +178,5 @@ i.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
 .ip-link { color: var(--accent, #58a6ff); text-decoration: underline; text-underline-offset: 2px; }
 .arc-hit { cursor: pointer; }
 .lk-box dd .badge { margin: 1px 3px 1px 0; }
+.ver { font-weight: 400; font-size: 11px; color: var(--muted); margin-left: 4px; }
+.upd-note { font-size: 12px; padding: 3px 10px; border-color: #d29922; color: #e3b341; background: transparent; }

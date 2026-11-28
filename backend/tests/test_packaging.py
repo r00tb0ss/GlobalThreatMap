@@ -41,7 +41,8 @@ def test_lock_has_native_wheels_for_every_accepted_python():
 
 def test_scripts_use_portable_df():
     for f in ("install.sh", "update.sh", "backup.sh", "health-check.sh", "uninstall.sh", "restore.sh",
-              os.path.join("scripts", "lib.sh"), os.path.join("scripts", "gti"), os.path.join("scripts", "update-geoip.sh")):
+              os.path.join("scripts", "lib.sh"), os.path.join("scripts", "gti"), os.path.join("scripts", "update-geoip.sh"),
+              os.path.join("scripts", "auto-update.sh")):
         for line in read(f).splitlines():
             if re.search(r"\bdf\b", line) and not line.lstrip().startswith("#"):
                 assert "df -Pk" in line, f"{f}: use free_mb_of / 'df -Pk' (uutils df rejects -m): {line.strip()}"

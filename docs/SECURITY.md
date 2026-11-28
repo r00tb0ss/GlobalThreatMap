@@ -32,3 +32,17 @@
   password hashes). Treat backup files as secrets.
 
 Not provided: built-in TLS (use a reverse proxy or VPN), multi-user roles (single administrator), 2FA.
+
+## Automatic updates
+
+The dashboard service never gets root. **Check now** / **Update now** only write a one-word file
+(`/var/lib/global-threat-intel/update-request`) that a root systemd `.path` unit reacts to. The root updater
+reads at most the word `check` or `install` from it, never follows it as a link, and deletes it first. Status
+goes to a root-owned directory (`/var/lib/global-threat-intel-updater`) that the service can only read, and the
+dashboard validates what it shows (state names, version format, `https://github.com/` links only).
+
+Downloads come only from the configured GitHub repository over HTTPS (`curl --proto =https`), with size limits.
+The package must match the SHA-256 from its release; the updater checks it, and the updater script checks it again.
+This guards against corrupted or substituted downloads, but **not** against a compromised GitHub account publishing a
+malicious release with its own checksum. Automatic *installation* is therefore off by default (the default is check
+and notify). See OPERATIONS.md.
