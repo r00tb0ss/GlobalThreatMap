@@ -244,6 +244,8 @@ MemoryHigh=$(( $(numfmt --from=iec "$memmax") * 85 / 100 ))
 MemoryMax=${memmax}
 EOF
   install -m 0755 "$rel/scripts/gti" "$CLI"
+  # status directory of the root updater (the dashboard reads it; it must exist before the first update check)
+  install -d -m 0755 -o root -g root "/var/lib/${APP_NAME}-updater"
   run systemctl daemon-reload
 }
 

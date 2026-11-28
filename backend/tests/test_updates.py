@@ -13,6 +13,7 @@ def client_for(make_app, monkeypatch, tmp_path, supported=True):
     if supported:
         st_dir.mkdir()
     monkeypatch.setenv("GTI_UPDATER_STATUS", str(st_dir / "status.json"))
+    monkeypatch.setenv("GTI_UPDATER_UNIT", str(tmp_path / "no-such.path"))   # only the status dir decides here
     app = make_app()
     return app, st_dir
 
@@ -97,3 +98,19 @@ def test_update_upload_and_log(make_app, monkeypatch, tmp_path):
         (st_dir / "last.log").write_text("\n".join(f"line {i}" for i in range(500)))
         log = cl.get("/api/update/log").json()["log"].splitlines()
         assert len(log) == 400 and log[-1] == "line 499"
+
+
+def test_check_works_before_the_updater_ever_ran(make_app, monkeypatch, tmp_path):
+    """Regression (1.5.0): the status directory appears only after the updater's first run, so "Check again" was
+    disabled right after an update. The installed .path unit must be enough."""
+    monkeypatch.setenv("GTI_UPDATER_STATUS", str(tmp_path / "not-yet" / "status.json"))
+    unit = tmp_path / "global-threat-intel-autoupdate.path"
+    unit.write_text("[Path]\n")
+    monkeypatch.setenv("GTI_UPDATER_UNIT", str(unit))
+    app = make_app()
+    with TestClient(app, base_url="http://testserver") as cl:
+        cl.headers["x-csrf-token"] = do_setup(cl, app)
+        u = cl.get("/api/update").json()
+        assert u["supported"] is True and u["status"] is None
+        assert cl.post("/api/update/check").status_code == 200
+        assert open(os.path.join(app.state.cfg.data_dir, "update-request")).read() == "check\n"

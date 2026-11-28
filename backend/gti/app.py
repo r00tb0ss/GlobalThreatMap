@@ -763,10 +763,16 @@ def create_app(cfg=None, fetcher=None, journal_reader=None, stream_opener=None, 
     updater_status = os.environ.get("GTI_UPDATER_STATUS", "/var/lib/global-threat-intel-updater/status.json")
     update_req = os.path.join(cfg.data_dir, "update-request")
     update_up = os.path.join(cfg.data_dir, "update-upload")
+    updater_unit = os.environ.get("GTI_UPDATER_UNIT", "/etc/systemd/system/global-threat-intel-autoupdate.path")
+
+    def updater_installed():
+        # the status directory only appears after the first run on 1.4.0-1.5.0 installs; the .path unit is there
+        # from install/update on (regression: "Check again" stayed disabled until the daily timer had run once)
+        return os.path.isdir(os.path.dirname(updater_status)) or os.path.exists(updater_unit)
 
     def update_view():
         import json
-        supported = os.path.isdir(os.path.dirname(updater_status))
+        supported = updater_installed()
         st = None
         try:
             with open(updater_status, encoding="utf-8") as f:
@@ -802,7 +808,7 @@ def create_app(cfg=None, fetcher=None, journal_reader=None, stream_opener=None, 
     def update_request(action: str, s=Depends(current_csrf)):
         if action not in ("check", "install", "upload"):
             raise HTTPException(404, "Unknown action")
-        if not os.path.isdir(os.path.dirname(updater_status)):
+        if not updater_installed():
             raise HTTPException(409, "Automatic updates are only available on an installed server.")
         if action == "upload" and not os.path.isfile(os.path.join(update_up, "package.tar.gz")):
             raise HTTPException(409, "Upload the release package first.")
@@ -816,7 +822,7 @@ def create_app(cfg=None, fetcher=None, journal_reader=None, stream_opener=None, 
     async def update_upload(name: str, request: Request, s=Depends(current_csrf)):
         """Stage a manually supplied release package (or its .sha256) for the root updater. The updater copies it
         to a root-owned directory before checking it, so it cannot be swapped after verification."""
-        if not os.path.isdir(os.path.dirname(updater_status)):
+        if not updater_installed():
             raise HTTPException(409, "Updates are only available on an installed server.")
         m = UPLOAD_NAME.fullmatch(name)
         if not m:

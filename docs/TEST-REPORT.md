@@ -1,4 +1,4 @@
-# Test report: Global Threat Intelligence Platform 1.5.0
+# Test report: Global Threat Intelligence Platform 1.5.1
 
 Date: 2026-11-18. Tested application version: **1.2.0** (release archives in `dist/`, checksums in `dist/SHA256SUMS`).
 1.1.0 added the Check Point and Radware arc sources; 1.2.0 adds the "What this IP is doing" panel, host details (reverse DNS, network blocks, neighbours), blocklist.de
@@ -39,7 +39,7 @@ fresh), and there is no real network interface or router in front of it.
 What *was* verified for ARM64: `pip download --only-binary --platform manylinux2014_aarch64` resolved every dependency for
 CPython 3.11, 3.12, 3.13 and (since 1.2.1) 3.14 (no source builds needed), and those wheels are bundled in the offline package.
 
-## Automated tests: 97 passed, 0 failed (1.5.0)
+## Automated tests: 98 passed, 0 failed (1.5.1)
 
 Run on Windows/Python 3.13 and on Ubuntu 26.04/Python 3.14 (1.2.1); 1.2.0 also on Ubuntu 24.04/Python 3.12.
 
@@ -111,6 +111,27 @@ no third-party URLs, vendored-file integrity. `shellcheck -S warning` is clean o
     replay). They now load at start and refresh every minute.
 21. Replay was on by default and labelled "last 24h", but replayed arcs only covered the last hour and looped. Live
     is now the default; replay is labelled as a loop of recorded data with its real time ranges.
+
+## 1.5.1: "Check again" did nothing right after an update (bug reported by the owner)
+
+**Cause:** the dashboard treated the updater as missing until its status directory existed, and that directory was only
+created by the updater's first run (normally the daily timer). So right after installing or updating to 1.4.0/1.5.0,
+"Check again" was disabled and the check request was refused. The 1.4.0/1.5.0 end-to-end tests triggered the updater
+directly, not through the dashboard's HTTP API, so they did not see it.
+
+**Fix:** the installer and updater create the status directory, and the dashboard also recognises the updater by its
+installed `.path` unit. Workaround for 1.4.0/1.5.0: run `sudo gti auto-update --check` once.
+
+**New test, through the real dashboard HTTP API** (Ubuntu 26.04; fresh install of a test-only build of the 1.5.1
+code labelled 1.2.9; first-time setup with the setup token and a local test account):
+
+| Step | Result |
+|---|---|
+| Status directory exists right after install, before the updater ever ran | **Pass** |
+| `GET /api/update` reports the updater as available | **Pass** |
+| `POST /api/update/check` (**Check again**) -> updater runs -> "v1.3.0 is available" | **Pass** |
+| `GET /api/update/log` returns the run's log | **Pass** |
+| `PUT /api/update/upload/global-threat-intel-1.3.0.tar.gz` (the genuine package from GitHub) + `POST /api/update/upload` | **Pass**: verified against the GitHub checksum and installed |
 
 ## 1.5.0: Update card, manual update file, update log
 
