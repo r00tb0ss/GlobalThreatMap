@@ -41,6 +41,13 @@ reads at most the word `check` or `install` from it, never follows it as a link,
 goes to a root-owned directory (`/var/lib/global-threat-intel-updater`) that the service can only read, and the
 dashboard validates what it shows (state names, version format, `https://github.com/` links only).
 
+**Uploaded update files** (Settings → Update) are stored by the service in its own data directory. The root updater
+opens them without following symlinks (`O_NOFOLLOW`, regular files only, size-limited) and copies them into a
+root-only directory **before** checking them. It takes the version from inside the archive. If that version is
+published on GitHub, the file must match GitHub's checksum, whatever checksum was uploaded with it; otherwise it must
+match the uploaded `.sha256`; with neither it is refused. Only newer versions are installed. The last run's log is
+copied to the root-owned status directory for the **Update log**.
+
 Downloads come only from the configured GitHub repository over HTTPS (`curl --proto =https`), with size limits.
 The package must match the SHA-256 from its release; the updater checks it, and the updater script checks it again.
 This guards against corrupted or substituted downloads, but **not** against a compromised GitHub account publishing a

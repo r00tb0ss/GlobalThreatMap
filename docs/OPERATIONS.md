@@ -35,12 +35,37 @@ backup instead.
 
 ### Which version is installed
 
-The version is shown next to the name in the dashboard's top bar, and in **Settings → Updates**. On the server:
+The version is shown next to the name in the dashboard's top bar, and in **Settings → Update**. On the server:
 `sudo gti version` or the first line of `sudo gti health`.
+
+### The Update card (Settings, since 1.5.0)
+
+At the top of **Settings** the Update card shows:
+- the installed version
+- a status box: green when up to date, amber when an update is available, blue while checking or installing, red
+  when an update failed
+- **Check again**, and **Update now** with a link to the release notes
+- the automatic-update mode, which saves as soon as you change it
+- a drop zone for a manual update file
+- the **Update log** of the last run
+
+**Manual update file** (e.g. a server without internet: use the `-offline` package). Choose or drop
+`global-threat-intel-<version>.tar.gz`, optionally together with its `.sha256`:
+1. The file is uploaded to the server and handed to the root updater.
+2. The updater copies it into a root-only directory, so it cannot be swapped after it is checked. It refuses
+   symlinks and files over 200 MB.
+3. It reads the version from **inside** the archive.
+4. It checks the SHA-256:
+   - If that version is published on GitHub, the file must match **GitHub's** checksum (an uploaded `.sha256` is
+     then ignored).
+   - If it is not on GitHub (or GitHub is unreachable), it must match the uploaded `.sha256`, and the log says the
+     check was against your file only.
+   - With neither, it is refused.
+5. Only newer versions are installed, via the same backup and rollback updater.
 
 ### Automatic updates from GitHub (since 1.4.0)
 
-**Settings → Updates** controls a root updater service that checks this project's GitHub releases
+**Settings → Update** controls a root updater service that checks this project's GitHub releases
 (`GTI_UPDATE_REPO` in `gti.env`, default `r00tb0ss/GlobalThreatMap`):
 
 | Mode | What happens |

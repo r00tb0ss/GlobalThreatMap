@@ -42,7 +42,9 @@ SETTING_DEFS = {   # key: (type, min, max, default)
     # automatic updates from GitHub releases (done by the root updater service): 0 off, 1 check+notify, 2 install
     "auto_update": (int, 0, 2, 1),
 }
-UPDATE_STATES = {"off", "up_to_date", "available", "installing", "installed", "failed", "error"}
+UPDATE_STATES = {"off", "checking", "up_to_date", "available", "installing", "installed", "failed", "error"}
+UPLOAD_NAME = __import__("re").compile(r"global-threat-intel-(\d+\.\d+\.\d+)(-offline)?\.tar\.gz(\.sha256)?")
+MAX_UPLOAD = 200 * 1024 * 1024
 re_ver = __import__("re").compile(r"\d+\.\d+\.\d+")
 
 
@@ -760,6 +762,7 @@ def create_app(cfg=None, fetcher=None, journal_reader=None, stream_opener=None, 
     # and drops a one-word request file that the updater's systemd .path unit reacts to ----
     updater_status = os.environ.get("GTI_UPDATER_STATUS", "/var/lib/global-threat-intel-updater/status.json")
     update_req = os.path.join(cfg.data_dir, "update-request")
+    update_up = os.path.join(cfg.data_dir, "update-upload")
 
     def update_view():
         import json
@@ -778,8 +781,16 @@ def create_app(cfg=None, fetcher=None, journal_reader=None, stream_opener=None, 
                       "log": str(raw.get("log") or "")[:200] or None}
         except (OSError, ValueError):
             pass
+        up = None
+        try:
+            with open(os.path.join(update_up, "package.json"), encoding="utf-8") as f:
+                meta = json.load(f)
+            up = {"name": str(meta.get("name"))[:80], "size": int(meta.get("size") or 0),
+                  "checksum": os.path.isfile(os.path.join(update_up, "package.sha256"))}
+        except (OSError, ValueError, TypeError):
+            pass
         return {"installed": __version__, "mode": get_setting_int("auto_update"), "supported": supported,
-                "status": st, "request_pending": os.path.exists(update_req),
+                "status": st, "request_pending": os.path.exists(update_req), "upload": up,
                 "note": None if supported else "Automatic updates are handled by the installed service on Linux "
                                                "(sudo ./install.sh). This copy runs from source."}
 
@@ -789,15 +800,75 @@ def create_app(cfg=None, fetcher=None, journal_reader=None, stream_opener=None, 
 
     @app.post("/api/update/{action}")
     def update_request(action: str, s=Depends(current_csrf)):
-        if action not in ("check", "install"):
+        if action not in ("check", "install", "upload"):
             raise HTTPException(404, "Unknown action")
         if not os.path.isdir(os.path.dirname(updater_status)):
             raise HTTPException(409, "Automatic updates are only available on an installed server.")
+        if action == "upload" and not os.path.isfile(os.path.join(update_up, "package.tar.gz")):
+            raise HTTPException(409, "Upload the release package first.")
         tmp = update_req + ".tmp"
         with open(tmp, "w", encoding="ascii") as f:      # one word; the root updater reads nothing else
             f.write(action + "\n")
         os.replace(tmp, update_req)
         return update_view()
+
+    @app.put("/api/update/upload/{name}")
+    async def update_upload(name: str, request: Request, s=Depends(current_csrf)):
+        """Stage a manually supplied release package (or its .sha256) for the root updater. The updater copies it
+        to a root-owned directory before checking it, so it cannot be swapped after verification."""
+        if not os.path.isdir(os.path.dirname(updater_status)):
+            raise HTTPException(409, "Updates are only available on an installed server.")
+        m = UPLOAD_NAME.fullmatch(name)
+        if not m:
+            raise HTTPException(422, "Choose the release file named global-threat-intel-<version>.tar.gz "
+                                     "(or the -offline one), and optionally its .sha256 file.")
+        is_sum = bool(m.group(3))
+        limit = 4096 if is_sum else MAX_UPLOAD
+        try:
+            if int(request.headers.get("content-length") or 0) > limit:
+                raise HTTPException(413, "File too large.")
+        except ValueError:
+            raise HTTPException(400, "Bad Content-Length")
+        os.makedirs(update_up, mode=0o700, exist_ok=True)
+        target = os.path.join(update_up, "package.sha256" if is_sum else "package.tar.gz")
+        tmp, size = target + ".part", 0
+        try:
+            with open(tmp, "wb") as f:
+                async for chunk in request.stream():
+                    size += len(chunk)
+                    if size > limit:
+                        raise HTTPException(413, "File too large.")
+                    f.write(chunk)
+            if not size:
+                raise HTTPException(422, "The file is empty.")
+            if is_sum:
+                with open(tmp, encoding="ascii", errors="replace") as f:
+                    first = f.read(4096).split()
+                if not first or not __import__("re").fullmatch(r"[0-9a-f]{64}", first[0]):
+                    raise HTTPException(422, "That is not a SHA-256 checksum file.")
+            os.replace(tmp, target)
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        if not is_sum:
+            import json
+            stale = os.path.join(update_up, "package.sha256")
+            if os.path.exists(stale):                   # a checksum from an earlier upload must not be reused
+                os.remove(stale)
+            with open(os.path.join(update_up, "package.json"), "w", encoding="utf-8") as f:
+                json.dump({"name": name, "size": size}, f)
+        return {"uploaded": name, "size": size, "kind": "checksum" if is_sum else "package", **update_view()}
+
+    @app.get("/api/update/log")
+    def update_log(s=Depends(current)):
+        """Tail of the last updater run, copied by the root updater to its (service-readable) status directory."""
+        p = os.path.join(os.path.dirname(updater_status), "last.log")
+        try:
+            with open(p, encoding="utf-8", errors="replace") as f:
+                lines = f.read().splitlines()[-400:]
+        except OSError:
+            lines = []
+        return {"log": "\n".join(lines)}
 
     @app.get("/api/settings")
     def get_settings(s=Depends(current)):

@@ -81,6 +81,39 @@
   <section id="view-sources" class="view hidden"><div id="sources"></div></section>
 
   <section id="view-settings" class="view hidden">
+    <section id="upd-card" class="card wide upd-card" aria-labelledby="u-title">
+      <div class="upd-head">
+        <svg class="upd-logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h4l2.5-6 4 12 3-9 2 3H22"/></svg>
+        <div>
+          <div id="u-title" class="upd-title">Global Threat Intel <span id="u-ver"></span></div>
+          <div class="muted">is running on this server</div>
+        </div>
+      </div>
+      <div id="u-box" class="upd-box upd-grey" role="status">
+        <span id="u-ico" class="upd-ico" aria-hidden="true"></span>
+        <div><div id="u-head" class="upd-h">Loading…</div><div id="u-sub" class="upd-sub"></div></div>
+      </div>
+      <p class="upd-actions">
+        <button type="button" id="u-check" class="ghost"><span aria-hidden="true">&#x21bb;</span> Check again</button>
+        <button type="button" id="u-install" class="hidden">Update now</button>
+        <a id="u-notes" class="hidden" target="_blank" rel="noopener noreferrer">Release notes</a>
+      </p>
+      <label class="upd-mode">Automatic updates
+        <select id="s-au">
+          <option value="0">Off</option>
+          <option value="1">Check daily and notify me</option>
+          <option value="2">Check daily and install automatically</option>
+        </select></label>
+      <label id="u-drop" class="upd-drop" tabindex="0">
+        <input id="u-file" type="file" accept=".gz,.sha256" multiple class="hidden">
+        <svg class="upd-fico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 11v6M9.5 14.5 12 17l2.5-2.5"/></svg>
+        <strong>Choose the update file</strong>
+        <span class="muted">the <code>global-threat-intel-&lt;version&gt;.tar.gz</code> release package (and its <code>.sha256</code>), or drop them here</span>
+      </label>
+      <p id="u-msg" role="status" class="small"></p>
+      <p class="muted small">Your history, settings, keys and login are kept. Downloaded releases are checked against the SHA-256 checksum published with the release. An uploaded package is copied by the root updater and checked against the checksum published on GitHub for that version (or, for a version not on GitHub, the .sha256 you upload with it). The database is backed up first, and if anything goes wrong the previous version is restored automatically. Only install manually supplied files from a source you trust.</p>
+      <details id="u-logbox"><summary>Update log</summary><pre id="u-log" class="upd-log">No update has run yet.</pre></details>
+    </section>
     <form id="settings-form" class="card wide">
       <h2>Dashboard and data</h2>
       <label>Retention (days) <input id="s-ret" type="number" required></label>
@@ -95,18 +128,6 @@
       <label>Label <input id="s-label" maxlength="40" placeholder="Home lab"></label>
       <p><button type="button" id="s-locate" class="ghost">Suggest from my public IP</button>
          <button type="button" id="s-clear" class="ghost">Clear location</button></p>
-      <h3>Updates</h3>
-      <p id="u-info" class="muted small">Loading…</p>
-      <label>Automatic updates from GitHub
-        <select id="s-au">
-          <option value="0">Off</option>
-          <option value="1">Check daily and notify me</option>
-          <option value="2">Check daily and install automatically</option>
-        </select></label>
-      <p class="muted small">Updates come only from this project's GitHub releases, are verified against their SHA-256 checksum, back up the database first and roll back automatically if the new version fails. Press Save to change the mode.</p>
-      <p><button type="button" id="u-check" class="ghost">Check now</button>
-         <button type="button" id="u-install" class="hidden">Update now</button></p>
-      <p id="u-msg" role="status" class="small"></p>
       <h3>IP lookups (info box)</h3>
       <p class="muted small">When you open an IP, these free services are asked about it (the IP is sent to them). Results are cached for 24 hours.</p>
       <div id="s-lookups"></div>

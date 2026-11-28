@@ -180,3 +180,31 @@ i.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
 .lk-box dd .badge { margin: 1px 3px 1px 0; }
 .ver { font-weight: 400; font-size: 11px; color: var(--muted); margin-left: 4px; }
 .upd-note { font-size: 12px; padding: 3px 10px; border-color: #d29922; color: #e3b341; background: transparent; }
+
+/* Update card (Settings) */
+.upd-card { display: flex; flex-direction: column; gap: 14px; }
+.upd-head { display: flex; align-items: center; gap: 12px; }
+.upd-logo { width: 34px; height: 34px; fill: none; stroke: #ff6b6b; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.upd-title { font-size: 20px; font-weight: 700; }
+.upd-box { display: flex; gap: 10px; align-items: flex-start; border: 1px solid; border-radius: 10px; padding: 12px 14px; }
+.upd-ico { width: 20px; height: 20px; border-radius: 50%; flex: none; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: #0d1117; margin-top: 1px; }
+.upd-h { font-weight: 700; }
+.upd-sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+.upd-green { border-color: #2ea043; background: rgba(46,160,67,.12); } .upd-green .upd-ico { background: #3fb950; }
+.upd-amber { border-color: #bb8009; background: rgba(187,128,9,.12); } .upd-amber .upd-ico { background: #e3b341; }
+.upd-blue { border-color: #1f6feb; background: rgba(31,111,235,.12); } .upd-blue .upd-ico { background: transparent; border: 2px solid #58a6ff; border-top-color: transparent; animation: upd-spin 0.9s linear infinite; }
+.upd-red { border-color: #da3633; background: rgba(218,54,51,.12); } .upd-red .upd-ico { background: #ff7b72; }
+.upd-grey { border-color: var(--line); background: rgba(139,148,158,.08); } .upd-grey .upd-ico { background: #8b949e; }
+@keyframes upd-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .upd-blue .upd-ico { animation: none; } }
+.upd-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 0; }
+.upd-mode select { max-width: 360px; }
+.upd-drop { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; padding: 26px 16px;
+  border: 2px dashed var(--line); border-radius: 12px; cursor: pointer; }
+.upd-drop:hover, .upd-drop:focus-visible, .upd-drop.over { border-color: #ff6b6b; background: rgba(255,107,107,.06); }
+.upd-drop code { font-size: 12px; }
+.upd-fico { width: 28px; height: 28px; fill: none; stroke: #ff6b6b; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.upd-log { max-height: 320px; overflow: auto; background: #010409; border: 1px solid var(--line); border-radius: 8px; padding: 10px;
+  font-size: 12px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.upd-drop.disabled { opacity: .5; pointer-events: none; }
+#u-msg:empty { display: none; }

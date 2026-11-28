@@ -60,3 +60,40 @@ def test_update_requests_refused_when_not_installed(make_app, monkeypatch, tmp_p
         assert u["supported"] is False and "installed service" in u["note"]
         assert cl.post("/api/update/install").status_code == 409
         assert not os.path.exists(os.path.join(app.state.cfg.data_dir, "update-request"))
+
+
+def test_update_upload_and_log(make_app, monkeypatch, tmp_path):
+    app, st_dir = client_for(make_app, monkeypatch, tmp_path)
+    up = os.path.join(app.state.cfg.data_dir, "update-upload")
+    with TestClient(app, base_url="http://testserver") as cl:
+        csrf = do_setup(cl, app)
+        body = b"\x1f\x8b fake archive bytes"
+        name = "global-threat-intel-9.9.9.tar.gz"
+        assert cl.put("/api/update/upload/" + name, content=body).status_code == 403          # CSRF needed
+        cl.headers["x-csrf-token"] = csrf
+        # "upload" before any package was staged is refused
+        assert cl.post("/api/update/upload").status_code == 409
+        for bad in ("evil.sh", "global-threat-intel-9.9.tar.gz", "..%2Fgti.db", "global-threat-intel-9.9.9.zip"):
+            assert cl.put("/api/update/upload/" + bad, content=body).status_code in (404, 405, 422), bad
+        assert not os.path.exists(up) or not os.listdir(up)          # nothing was written
+        assert cl.put("/api/update/upload/" + name, content=b"").status_code == 422
+        r = cl.put("/api/update/upload/" + name, content=body)
+        assert r.status_code == 200 and r.json()["upload"] == {"name": name, "size": len(body), "checksum": False}
+        assert open(os.path.join(up, "package.tar.gz"), "rb").read() == body
+        # checksum file: must look like a SHA-256 line
+        assert cl.put("/api/update/upload/" + name + ".sha256", content=b"not a checksum").status_code == 422
+        good = ("a" * 64 + "  " + name + "\n").encode()
+        assert cl.put("/api/update/upload/" + name + ".sha256", content=good).json()["upload"]["checksum"] is True
+        # a new package upload discards a checksum from an earlier upload
+        cl.put("/api/update/upload/global-threat-intel-9.9.9-offline.tar.gz", content=body)
+        assert not os.path.exists(os.path.join(up, "package.sha256"))
+        # size limit (checksum files are tiny)
+        assert cl.put("/api/update/upload/" + name + ".sha256", content=b"a" * 5000).status_code == 413
+        # hand-over to the root updater
+        assert cl.post("/api/update/upload").json()["request_pending"]
+        assert open(os.path.join(app.state.cfg.data_dir, "update-request")).read() == "upload\n"
+        # log written by the root updater, last 400 lines
+        assert cl.get("/api/update/log").json()["log"] == ""
+        (st_dir / "last.log").write_text("\n".join(f"line {i}" for i in range(500)))
+        log = cl.get("/api/update/log").json()["log"].splitlines()
+        assert len(log) == 400 and log[-1] == "line 499"

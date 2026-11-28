@@ -1,4 +1,4 @@
-# Test report: Global Threat Intelligence Platform 1.4.0
+# Test report: Global Threat Intelligence Platform 1.5.0
 
 Date: 2026-11-18. Tested application version: **1.2.0** (release archives in `dist/`, checksums in `dist/SHA256SUMS`).
 1.1.0 added the Check Point and Radware arc sources; 1.2.0 adds the "What this IP is doing" panel, host details (reverse DNS, network blocks, neighbours), blocklist.de
@@ -39,7 +39,7 @@ fresh), and there is no real network interface or router in front of it.
 What *was* verified for ARM64: `pip download --only-binary --platform manylinux2014_aarch64` resolved every dependency for
 CPython 3.11, 3.12, 3.13 and (since 1.2.1) 3.14 (no source builds needed), and those wheels are bundled in the offline package.
 
-## Automated tests: 96 passed, 0 failed (1.4.0)
+## Automated tests: 97 passed, 0 failed (1.5.0)
 
 Run on Windows/Python 3.13 and on Ubuntu 26.04/Python 3.14 (1.2.1); 1.2.0 also on Ubuntu 24.04/Python 3.12.
 
@@ -111,6 +111,24 @@ no third-party URLs, vendored-file integrity. `shellcheck -S warning` is clean o
     replay). They now load at start and refresh every minute.
 21. Replay was on by default and labelled "last 24h", but replayed arcs only covered the last hour and looped. Live
     is now the default; replay is labelled as a loop of recorded data with its real time ranges.
+
+## 1.5.0: Update card, manual update file, update log
+
+End-to-end on Ubuntu 26.04 against the real GitHub repository, with test-only builds of the 1.5.0 code labelled
+1.2.9 and 1.2.10 (never published). The upload steps place the files exactly as the dashboard's upload endpoint does
+(the endpoint itself is covered by unit tests).
+
+| Test | Result |
+|---|---|
+| Regression: symlink request file, "Check again", status | **Pass** |
+| Update log written for the dashboard, readable by the service user | **Pass** |
+| Upload: published v1.3.0 package with one byte changed + a `.sha256` matching the changed file | **Pass**: rejected (corrupt archive) |
+| Upload: v1.3.0 re-packed with a modified `install.sh` (valid archive) + a matching `.sha256` | **Pass**: rejected, "does NOT match the checksum published on GitHub"; GitHub's checksum wins |
+| Upload: `package.tar.gz` is a symlink to `/etc/shadow` | **Pass**: refused ("could not be read safely"); nothing from `/etc/shadow` in the log |
+| Upload: unpublished 1.2.10 without a `.sha256` / with its `.sha256` | **Pass**: refused / installed; log says "verified against the uploaded .sha256 file only" |
+| Upload: genuine v1.3.0 without a `.sha256` | **Pass**: verified against GitHub, installed, all indicators kept |
+| Update card in the browser (dev server with a sample status file): up to date, update available | **Pass** (visual check) |
+| Unit tests (new) | upload: CSRF, file-name rules, empty file, size limits, `.sha256` format, stale checksum discarded, hand-over; log tail |
 
 ## 1.4.0: automatic updates from GitHub, version in the UI
 

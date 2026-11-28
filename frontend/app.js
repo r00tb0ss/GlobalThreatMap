@@ -1002,21 +1002,36 @@
 
   // ---------------- settings ----------------
   // ---------------- updates (performed by the root updater on the server) ----------------
+  const UPD_UPLOAD = /^global-threat-intel-(\d+\.\d+\.\d+)(-offline)?\.tar\.gz(\.sha256)?$/;
+  function updBox(cls, ico, head, sub) {
+    const box = $("u-box"); if (!box) return;
+    box.className = "upd-box " + cls;
+    $("u-ico").textContent = ico; $("u-head").textContent = head; $("u-sub").textContent = sub || "";
+  }
   function renderUpdate(u) {
     S.update = u;
     const st = u.status || {};
-    const when = st.checked_at ? new Date(st.checked_at * 1000).toLocaleString() : null;
+    const when = st.checked_at ? " Checked " + new Date(st.checked_at * 1000).toLocaleString() + "." : "";
     const avail = u.supported && st.state === "available" && st.latest;
-    let info = "Installed: v" + u.installed + ". ";
-    if (!u.supported) info += u.note || "";
-    else if (u.request_pending) info += "Request sent to the updater…";
-    else if (st.state) info += st.message + (when ? " (checked " + when + ")" : "");
-    else info += "Not checked yet.";
-    if ($("u-info")) {
-      $("u-info").replaceChildren(info, ...(st.release_url && st.latest ? [" ", el("a", { href: st.release_url, target: "_blank", rel: "noopener noreferrer" }, "Release notes for v" + st.latest)] : []));
-      $("u-check").disabled = !u.supported || u.request_pending || st.state === "installing";
+    if ($("u-ver")) {
+      $("u-ver").textContent = "v" + u.installed;
+      if (!u.supported) updBox("upd-grey", "i", "Updates run on the installed server", u.note);
+      else if (u.request_pending || st.state === "checking") updBox("upd-blue", "", "Working…", st.state === "checking" ? st.message : "Request sent to the updater.");
+      else if (st.state === "installing") updBox("upd-blue", "", "Installing v" + (st.latest || "") + "…", st.message);
+      else if (st.state === "up_to_date") updBox("upd-green", "✓", "You're up to date", st.message + when);
+      else if (st.state === "available") updBox("upd-amber", "↑", "Update available: v" + st.latest, st.message + when);
+      else if (st.state === "installed") updBox("upd-green", "✓", "Updated", st.message + when);
+      else if (st.state === "failed") updBox("upd-red", "✕", "Update failed", st.message + when);
+      else if (st.state === "error") updBox("upd-red", "!", "Couldn't check for updates", st.message + when);
+      else if (st.state === "off") updBox("upd-grey", "–", "Automatic checks are off", "Press Check again to check now." + when);
+      else updBox("upd-grey", "?", "Not checked yet", "Press Check again to look for a newer release.");
+      const busy = !u.supported || u.request_pending || st.state === "installing" || st.state === "checking";
+      $("u-check").disabled = busy; $("u-drop").classList.toggle("disabled", busy);
       $("u-install").classList.toggle("hidden", !avail);
       if (avail) $("u-install").textContent = "Update now to v" + st.latest;
+      const notes = $("u-notes");
+      notes.classList.toggle("hidden", !(st.release_url && st.latest));
+      if (st.release_url) { notes.href = st.release_url; notes.textContent = "Release notes for v" + st.latest; }
       if (document.activeElement !== $("s-au")) $("s-au").value = String(u.mode);
     }
     const note = $("upd-note");
@@ -1026,53 +1041,85 @@
   async function loadUpdate() {
     try { renderUpdate(await api("/api/update")); } catch (_) {}
   }
-  // after a request, follow the updater until it reports back (the dashboard restarts during an install)
+  async function loadUpdateLog() {
+    try { const d = await api("/api/update/log"); $("u-log").textContent = d.log || "No update has run yet."; } catch (_) {}
+  }
+  // follow the updater until it reports back (the dashboard restarts during an install)
   async function followUpdate(kind) {
     const m = $("u-msg"); m.className = "small";
     const started = Date.now(), before = (S.update && S.update.status && S.update.status.checked_at) || 0;
-    const limit = kind === "install" ? 15 * 60000 : 90000;
+    const limit = kind === "check" ? 90000 : 15 * 60000;
     while (Date.now() - started < limit) {
-      await new Promise((r) => setTimeout(r, 3000));
+      await new Promise((r) => setTimeout(r, 2500));
       let u;
       try { u = await api("/api/update"); } catch (_) {
-        m.textContent = kind === "install" ? "Installing: the dashboard is restarting…" : "Waiting for the server…";
+        updBox("upd-blue", "", "Installing…", "The dashboard is restarting on the new version…");
         continue;
       }
       if (u.installed !== S.version) {
-        m.textContent = "Updated to v" + u.installed + ". Reloading…";
+        updBox("upd-green", "✓", "Updated to v" + u.installed, "Reloading…");
         setTimeout(() => location.reload(), 2500); return;
       }
       renderUpdate(u);
+      if ($("u-logbox").open) loadUpdateLog();
       const st = u.status || {};
-      if (st.state === "installing") { m.textContent = st.message; continue; }
-      if (!u.request_pending && (st.checked_at || 0) > before) {
-        if (st.state === "failed" || st.state === "error") { m.textContent = st.message; m.className = "small err"; }
-        else m.textContent = st.message;
-        return;
-      }
+      if (u.request_pending || st.state === "installing" || st.state === "checking") continue;
+      if ((st.checked_at || 0) > before) { m.textContent = ""; loadUpdateLog(); return; }
     }
-    m.textContent = "No answer from the updater yet. Check on the server: sudo gti auto-update --check";
-    m.className = "small err";
+    m.textContent = "No answer from the updater yet. On the server: sudo gti auto-update --check"; m.className = "small err";
   }
-  $("u-check").addEventListener("click", async () => {
-    const m = $("u-msg"); m.className = "small"; m.textContent = "Checking GitHub…";
-    try { renderUpdate(await api("/api/update/check", { method: "POST", body: {} })); followUpdate("check"); }
+  async function requestUpdate(action, msg) {
+    const m = $("u-msg"); m.className = "small"; m.textContent = msg;
+    try { renderUpdate(await api("/api/update/" + action, { method: "POST", body: {} })); m.textContent = ""; followUpdate(action); }
     catch (e) { m.textContent = e.message; m.className = "small err"; }
-  });
-  $("u-install").addEventListener("click", async () => {
+  }
+  $("u-check").addEventListener("click", () => requestUpdate("check", "Checking GitHub…"));
+  $("u-install").addEventListener("click", () => {
     const v = S.update && S.update.status && S.update.status.latest;
-    if (!confirm("Install v" + v + " now?\n\nThe database is backed up first. The dashboard restarts for a few seconds, and the previous version is restored automatically if anything fails.")) return;
-    const m = $("u-msg"); m.className = "small"; m.textContent = "Update requested…";
-    try { renderUpdate(await api("/api/update/install", { method: "POST", body: {} })); followUpdate("install"); }
+    if (confirm("Install v" + v + " now?\n\nThe database is backed up first. The dashboard restarts for a few seconds, and the previous version is restored automatically if anything fails."))
+      requestUpdate("install", "Update requested…");
+  });
+  $("s-au").addEventListener("change", async () => {
+    const m = $("u-msg"); m.className = "small";
+    try { await api("/api/settings", { method: "PUT", body: { auto_update: parseInt($("s-au").value, 10) } }); m.textContent = "Saved: " + $("s-au").selectedOptions[0].textContent + "."; loadUpdate(); }
     catch (e) { m.textContent = e.message; m.className = "small err"; }
   });
+  $("u-logbox").addEventListener("toggle", () => { if ($("u-logbox").open) loadUpdateLog(); });
+  // manual update file: the release package (+ optional .sha256), uploaded to the server, verified by the root updater
+  async function uploadUpdate(files) {
+    const m = $("u-msg"); m.className = "small";
+    if (!S.update || !S.update.supported) { m.textContent = "Updates run on the installed server."; m.className = "small err"; return; }
+    const list = [...files];
+    const pkg = list.find((f) => UPD_UPLOAD.test(f.name) && !f.name.endsWith(".sha256"));
+    const sum = list.find((f) => UPD_UPLOAD.test(f.name) && f.name.endsWith(".sha256"));
+    const bad = list.filter((f) => !UPD_UPLOAD.test(f.name));
+    if (!pkg) { m.textContent = (bad.length ? "Not a release package: " + bad.map((f) => f.name).join(", ") + ". " : "") + "Choose global-threat-intel-<version>.tar.gz (and optionally its .sha256)."; m.className = "small err"; return; }
+    const ver = pkg.name.match(UPD_UPLOAD)[1];
+    if (!confirm("Install v" + ver + " from " + pkg.name + (sum ? " (with " + sum.name + ")" : "") + "?\n\nThe server checks it against the checksum published on GitHub for v" + ver + (sum ? ", or against your .sha256 if that version is not on GitHub" : "") + ". The database is backed up first, and the previous version is restored automatically if anything fails.")) return;
+    const put = async (f) => {
+      const r = await fetch("/api/update/upload/" + encodeURIComponent(f.name), { method: "PUT", body: f, credentials: "same-origin",
+        headers: { "x-csrf-token": S.csrf, "content-type": "application/octet-stream" } });
+      if (!r.ok) { let d = r.statusText; try { d = (await r.json()).detail || d; } catch (_) {} throw new Error(d); }
+    };
+    try {
+      m.textContent = "Uploading " + pkg.name + " (" + (pkg.size / 1048576).toFixed(1) + " MB)…";
+      await put(pkg);
+      if (sum) await put(sum);
+      await requestUpdate("upload", "Uploaded. The updater is verifying the package…");
+    } catch (e) { m.textContent = "Upload failed: " + e.message; m.className = "small err"; }
+  }
+  $("u-file").addEventListener("change", (e) => { uploadUpdate(e.target.files); e.target.value = ""; });
+  $("u-drop").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("u-file").click(); } });
+  for (const ev of ["dragenter", "dragover"]) $("u-drop").addEventListener(ev, (e) => { e.preventDefault(); $("u-drop").classList.add("over"); });
+  for (const ev of ["dragleave", "drop"]) $("u-drop").addEventListener(ev, () => $("u-drop").classList.remove("over"));
+  $("u-drop").addEventListener("drop", (e) => { e.preventDefault(); if (e.dataTransfer && e.dataTransfer.files.length) uploadUpdate(e.dataTransfer.files); });
   $("upd-note").addEventListener("click", () => show("settings"));
 
   async function loadSettings() {
     try {
       const s = await api("/api/settings"); S.settings = s;
       $("s-au").value = String(s.auto_update);
-      loadUpdate();
+      loadUpdate(); if ($("u-logbox").open) loadUpdateLog();
       for (const [id, k] of [["s-ret", "retention_days"], ["s-pts", "map_max_points"], ["s-min", "min_score_default"]]) {
         $(id).value = s[k]; $(id).min = s.limits[k].min; $(id).max = s.limits[k].max;
       }
@@ -1100,7 +1147,6 @@
         map_max_points: parseInt($("s-pts").value, 10), min_score_default: parseInt($("s-min").value, 10), home };
       for (const id of Object.keys((S.settings || {}).lookups || {})) { const cb = $("s-lk-" + id); if (cb) body["lookup_" + id] = cb.checked ? 1 : 0; }
       if ($("s-gnkey").value.trim()) body.greynoise_key = $("s-gnkey").value.trim();
-      body.auto_update = parseInt($("s-au").value, 10);
       const s = await api("/api/settings", { method: "PUT", body });
       S.settings = Object.assign(S.settings || {}, s); $("s-gnkey").value = "";
       $("s-gnkey").placeholder = s.lookups && s.lookups.greynoise && s.lookups.greynoise.has_key ? "Key saved (hidden). Enter a new key to replace" : "Not set";

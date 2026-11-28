@@ -43,7 +43,7 @@ and every item on screen says where it came from.
     tactics from the threat maps. Attacks on your own machine show the attacker's IP: click it to investigate.
     The vendor threat maps publish no attacker IPs, so their rows show the area only.
 - **Live ticker** on the map, and an optional replay of recent history.
-- **Updates from GitHub**: the version is shown in the top bar; **Settings → Updates** checks daily and notifies you,
+- **Updates from GitHub**: the version is shown in the top bar; **Settings → Update** checks daily and notifies you,
   or installs automatically if you choose. Each update is SHA-256 verified, backed up first and rolled back on failure.
 - **Honest data.** Each item is marked *observed* (seen by this machine) or *reported* (a third party's claim).
   Stale or failing sources are flagged and never shown as live. A blocklist entry is never presented as proof
@@ -65,9 +65,9 @@ and every item on screen says where it came from.
 |---|---|
 | ![Live attacks feed](docs/images/live-attacks.png) | ![Live IP feed](docs/images/live-feed.png) |
 
-| Analytics | |
+| Analytics | Settings → Update (version, update check, manual update file, log) |
 |---|---|
-| ![Analytics](docs/images/analytics.png) | |
+| ![Analytics](docs/images/analytics.png) | ![Update card](docs/images/update.png) |
 
 ## Data sources
 
@@ -180,7 +180,7 @@ archives yourself on Linux: `scripts/build-release.sh`. They are written to `dis
 | Backup now | `sudo gti backup` (daily automatic backups, 7 kept) |
 | Restore | `sudo gti restore /var/backups/global-threat-intel/<file>.tar.gz` |
 | Installed version | `sudo gti version` (also shown in the dashboard top bar) |
-| Check GitHub for an update | `sudo gti auto-update --check`, or **Settings → Updates → Check now** |
+| Check GitHub for an update | `sudo gti auto-update --check`, or **Settings → Update → Check now** |
 | Update to the latest release | `sudo gti auto-update --install`, or **Update now** in Settings (checksum-verified, backs up first, rolls back on failure) |
 | Update from a downloaded file | `sudo gti update <release.tar.gz>` |
 | Logs | `sudo gti logs` |
@@ -226,7 +226,7 @@ Details: [docs/SECURITY.md](docs/SECURITY.md).
 ```bash
 python3 -m venv .venv && .venv/bin/pip install --require-hashes -r requirements/requirements.lock
 .venv/bin/pip install pytest httpx
-cd backend && ../.venv/bin/python -m pytest -q        # 96 tests
+cd backend && ../.venv/bin/python -m pytest -q        # 97 tests
 python scripts/dev-run.py                              # dashboard on http://127.0.0.1:8088, data in .devdata/
 ```
 
