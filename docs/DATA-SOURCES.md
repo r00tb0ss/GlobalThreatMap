@@ -85,11 +85,30 @@ run, so the owner could notice the lookup. It happens only when you open the IP.
 | Ports involved | What the port is for and what attempts on it usually aim at (e.g. 3389 → RDP password guessing). **General context, not proof of this IP's intent** | built-in table |
 | AbuseIPDB reports (optional) | Report categories with counts (brute-force, port scan, SQL injection, web app attack, ...), total reports and reporters, network type (data centre, ISP, ...), ISP, domain, Tor, and up to 5 recent reporter notes | AbuseIPDB `check` API, **only with your key** |
 
+**More about the host** (free services, no key; each can be switched off under Settings → IP lookups):
+
+| Section | What it tells you | Source |
+|---|---|---|
+| Exposed services | Open ports, the software and versions on them (CPE), known CVEs for those versions, Shodan tags, hostnames. Often shows *what* the machine is (VPS, router, camera, a C2 panel) | Shodan InternetDB (`internetdb.shodan.io`), from Shodan's own scans |
+| Internet scanning | Whether the IP mass-scans the internet, and if so benign (a known research scanner) or malicious, the actor name and last-seen date. "Not seen" means it is not a mass scanner, so its activity is more targeted or low-volume | GreyNoise Community API. Without an account about 25 lookups per week; a free GreyNoise key (Settings) raises that. The key is stored on the server only |
+| Registry record | Network name and handle, exact range, owning organisation and address, country, registry (ARIN, RIPE NCC, APNIC, LACNIC, AFRINIC), registration dates and the **abuse contact** to report to | RDAP, the registries' official WHOIS successor, via `rdap.org` |
+
+These lookups send the IP you open to that service, only when you open it, only for public IPs already in the
+database, and are cached for 24 h (pruned after 7 days). Known CVEs are matched from software versions, so they are
+possible weaknesses of that host, not proof that it was exploited.
+
 **AbuseIPDB lookups** happen when you open an IP with an AbuseIPDB key saved and the source enabled. The server
 makes the request with the stored key (the key never reaches the browser), only for public IPs that are already in
 the database, and caches each result for 24 h (pruned after 7 days) to stay within the free plan's 1,000 lookups per
 day. If the daily limit is reached, the saved result is shown with a notice. Reporter notes are free text written by
 other AbuseIPDB users: they are shown as plain text, truncated, and labelled unverified.
+
+## Attack arcs: what a click shows
+
+Click an arc while it is on the map, an arc row in the ticker, or a row in **Live feed → Attacks** to see what the
+source published about that attack: type, attack or exploit name, CVE, AI-software target, attacker area (with its
+precision: city, region or country), target, other tactics in the session (GreyNoise), count, time and source. The
+vendor maps publish no attacker IP, so an arc cannot be investigated per IP; dots near an arc are unrelated IPs.
 
 ## Exploits and attacks on AI software
 

@@ -24,11 +24,16 @@ and every item on screen says where it came from.
     other listed IPs share its /24 and its ASN
   - **What this IP is doing:** botnet C2 for a named malware family, which services it was reported attacking
     (SSH, mail, web logins, VoIP, ...), what it did to this machine, and what its ports are usually attacked for
+  - **Exposed services** (Shodan InternetDB): open ports, software and versions, known CVEs, hostnames
+  - **Internet scanning** (GreyNoise): mass scanner or not, benign or malicious, actor, last seen
+  - **Registry record** (RDAP/WHOIS): network owner, range, country, dates and the abuse contact to report to
   - **AbuseIPDB reports** (optional, with your free key): report categories, totals, network type and recent
     reporter notes
   - every source and how the score was calculated
 
   Where dots overlap, a click lists every IP at that spot.
+- **Click any attack arc** (on the map, in the ticker or in the Attacks feed) for its type, exploit/CVE, areas,
+  count and source.
 - **Exploits and attacks on AI software.** The most-detected exploits with their CVEs, plus a separate list of
   exploits aimed at AI/ML software (LangChain, Langflow, Flowise, MLflow, Ollama, MCP servers, ...).
 - **Live feed** in two views:
@@ -216,7 +221,7 @@ Details: [docs/SECURITY.md](docs/SECURITY.md).
 ```bash
 python3 -m venv .venv && .venv/bin/pip install --require-hashes -r requirements/requirements.lock
 .venv/bin/pip install pytest httpx
-cd backend && ../.venv/bin/python -m pytest -q        # 88 tests
+cd backend && ../.venv/bin/python -m pytest -q        # 94 tests
 python scripts/dev-run.py                              # dashboard on http://127.0.0.1:8088, data in .devdata/
 ```
 

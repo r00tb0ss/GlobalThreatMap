@@ -183,6 +183,12 @@
     if (S.selected) highlight(S.selected);
   }
 
+  const PORT_NAMES = { 21: "FTP", 22: "SSH", 23: "Telnet", 25: "SMTP", 53: "DNS", 80: "HTTP", 110: "POP3", 123: "NTP",
+    135: "RPC", 139: "NetBIOS", 143: "IMAP", 161: "SNMP", 389: "LDAP", 443: "HTTPS", 445: "SMB", 465: "SMTPS", 587: "SMTP",
+    993: "IMAPS", 995: "POP3S", 1433: "MSSQL", 1723: "PPTP", 1883: "MQTT", 2375: "Docker", 3306: "MySQL", 3389: "RDP",
+    5060: "SIP", 5432: "PostgreSQL", 5555: "ADB", 5900: "VNC", 6379: "Redis", 7547: "TR-069", 8080: "HTTP-alt",
+    8443: "HTTPS-alt", 9200: "Elasticsearch", 11434: "Ollama", 21115: "RustDesk", 21116: "RustDesk", 21117: "RustDesk",
+    27017: "MongoDB" };
   const PICK_PX = 14;
   function pickAt(cp) {
     if (!S.show.ip || !cp) return;
@@ -433,6 +439,37 @@
     box.replaceChildren(...parts);
   }
 
+  // what is known about one attack arc (vendor maps publish no attacker IP)
+  function showArcDetail(f) {
+    S.selected = null;
+    if (S.hl) { S.hl.remove(); S.hl = null; }
+    const { srcLabel, label, color } = flowStyle(f);
+    const from = f.src_name || countryAt(f.src_lat, f.src_lon) || "Unknown area";
+    const same = f.dst_lat === f.src_lat && f.dst_lon === f.src_lon;
+    const to = f.dst_name || (same ? null : countryAt(f.dst_lat, f.dst_lon));
+    const dl = el("dl", {});
+    const row = (k, v) => { if (v != null && v !== "" && !(Array.isArray(v) && !v.length)) dl.append(el("dt", {}, k), el("dd", {}, ...(Array.isArray(v) ? v : [String(v)]))); };
+    row("Type", [el("i", { class: "dot", style: "background:" + color }), " " + label]);
+    row("Attack / exploit", f.attack_name);
+    row("CVE", (f.cves || []).join(", "));
+    if (f.ai_target) row("Aimed at AI software", el("span", { class: "badge b-ai" }, f.ai_target));
+    row("From (attacker area)", from + (f.source === "greynoise_map" ? " (city level)" : f.source === "checkpoint_map" ? " (region level)" : " (country level)"));
+    row("To (target)", to || "not disclosed by the source");
+    if (f.source === "greynoise_map") row("Target sensor", f.dst_name ? "GreyNoise honeypot in " + f.dst_name : null);
+    row("Other tactics in this session", (f.also_seen || []).join(", "));
+    row("Count", f.count != null ? f.count.toLocaleString() + (f.count > 1 ? " events" : " event") : null);
+    row("Time", new Date(f.ts * 1000).toLocaleString() + (f.source === "radware_map" ? " (Radware playback time)" : ""));
+    row("Source", srcLabel + " · " + (f.observation_type === "sensor_network_observation" || f.source === "greynoise_map" ? "sensor network observation" : "vendor telemetry"));
+    const why = f.source === "greynoise_map"
+      ? "GreyNoise saw this session hit one of its honeypot sensors. It publishes the attacker's city, not its IP address, so this attack cannot be investigated per IP here."
+      : f.source === "checkpoint_map"
+        ? "Check Point detected this attack at one of its customers or sensors. Its public map publishes the attacker's region, not the IP address."
+        : "Radware publishes attack types by country only, with no IP addresses.";
+    $("detail-body").replaceChildren(el("h3", {}, from + " \u2192 " + (to || "target not disclosed")),
+      el("span", { class: "score" }, label), dl, el("p", { class: "note" }, why + " Dots near an arc are unrelated IPs from the reputation lists."));
+    $("detail").classList.remove("hidden");
+  }
+
   function animateFlow(f, fromReplay) {
     if (!S.show[f.source]) return;
     const { srcLabel, label, color } = flowStyle(f);
@@ -443,7 +480,7 @@
     const known = !samePoint;
     const to = f.dst_name || (known ? countryAt(f.dst_lat, f.dst_lon) : null);
     const detail = f.attack_name ? ": " + f.attack_name : "";
-    tickerAdd({ ts: f.ts, color, ip: from + " → " + (to || f.dst_name || "target not disclosed"), ai: f.ai_target,
+    tickerAdd({ ts: f.ts, color, ip: from + " → " + (to || f.dst_name || "target not disclosed"), ai: f.ai_target, flow: f,
       what: label + detail + (f.count > 1 ? " ×" + f.count : "") + " · " + srcLabel });
     if (S.view !== "map" || document.hidden || S.anim >= MAX_ANIM) return;
     if (!known) {   // no target published, or source and target share one point: pulse (never invent a destination)
@@ -458,6 +495,11 @@
     const w = Math.min(5, 2 + Math.log10(f.count + 1));
     const line = L.polyline(arcPoints([f.src_lat, f.src_lon], [f.dst_lat, f.dst_lon]),
       { renderer: S.svg, color, weight: w, opacity: 1, interactive: false, className: "arc" }).addTo(S.fx);
+    // invisible wide twin so the thin arc is easy to click while it is on screen
+    const hitLine = L.polyline(line.getLatLngs(), { renderer: S.svg, weight: 14, opacity: 0, interactive: true, className: "arc-hit" }).addTo(S.fx);
+    hitLine.on("click", (e) => { L.DomEvent.stopPropagation(e); showArcDetail(f); });
+    hitLine.bindTooltip(label + (f.attack_name ? ": " + f.attack_name : "") + " (click for details)", { sticky: true });
+    setTimeout(() => hitLine.remove(), 4000);
     const p = line.getElement();
     if (p && p.getTotalLength) { const len = p.getTotalLength(); p.style.strokeDasharray = len; p.style.strokeDashoffset = len;
       p.style.setProperty("--len", len); p.style.color = color; }
@@ -486,9 +528,11 @@
   function tickerAdd(ev) {
     if (ev.what) {   // pre-formatted (sensor flows)
       const list = $("tk-list"); if (!list) return;
-      list.prepend(el("li", {}, el("i", { style: "background:" + ev.color }),
+      const li = el("li", { title: "Click for details" }, el("i", { style: "background:" + ev.color }),
         el("span", { class: "tk-t" }, new Date(ev.ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })),
-        el("span", { class: "tk-ip" }, ev.ip), el("span", { class: "tk-what" }, ...(ev.ai ? [el("span", { class: "badge b-ai" }, "AI target: " + ev.ai)] : []), ev.what)));
+        el("span", { class: "tk-ip" }, ev.ip), el("span", { class: "tk-what" }, ...(ev.ai ? [el("span", { class: "badge b-ai" }, "AI target: " + ev.ai)] : []), ev.what));
+      if (ev.flow) li.addEventListener("click", () => showArcDetail(ev.flow));
+      list.prepend(li);
       while (list.children.length > 6) list.lastChild.remove();
       return;
     }
@@ -578,13 +622,66 @@
     const portBox = ports.length ? [el("h4", {}, "Ports involved"), el("ul", { class: "act-list" }, ...ports.map((p) =>
       el("li", {}, el("b", {}, p.port + " " + p.service), ": attempts on this port usually aim at " + p.usual_aim + ".")))] : [];
     const abBox = el("div", { id: "ab-box" });
+    const lkBoxes = ["internetdb", "greynoise", "rdap"].map((id) => [id, el("div", { class: "lk-box" })]);
     const hostBox = el("div", { id: "host-box" }, el("p", { class: "muted small" }, "Looking up host details…"));
     body.replaceChildren(
       el("h3", {}, d.ip), el("span", { class: "score " + scoreClass(sc.score) }, "Score " + sc.score),
-      dl, hostBox, el("h4", {}, "What this IP is doing"), act, ...portBox, abBox,
+      dl, hostBox, el("h4", {}, "What this IP is doing"), act, ...portBox, ...lkBoxes.map((x) => x[1]), abBox,
       el("p", { class: "note" }, d.evidence_note), el("h4", {}, "Intelligence sources"), el("div", { style: "overflow-x:auto" }, ind), how);
     loadHost(ip, hostBox);
+    for (const [id, box] of lkBoxes) loadLookup(ip, id, box);
     loadAbuse(ip, abBox, d.abuseipdb_lookup);
+  }
+
+  // free per-IP lookups (Shodan InternetDB, GreyNoise Community, RDAP), each labelled with its source
+  async function loadLookup(ip, id, box) {
+    const TITLE = { internetdb: "Exposed services (Shodan InternetDB)", greynoise: "Internet scanning (GreyNoise)", rdap: "Registry record (RDAP / WHOIS)" };
+    box.replaceChildren(el("h4", {}, TITLE[id]), el("p", { class: "muted small" }, "Looking up…"));
+    let d;
+    try { d = await api("/api/ip/" + encodeURIComponent(ip) + "/lookup/" + id); }
+    catch (e) { if (S.selected === ip) box.replaceChildren(el("h4", {}, TITLE[id]), el("p", { class: "err small" }, e.message)); return; }
+    if (S.selected !== ip) return;
+    if (!d.available) { box.replaceChildren(el("h4", {}, TITLE[id]), el("p", { class: "muted small" }, d.reason)); return; }
+    const parts = [el("h4", {}, TITLE[id])];
+    if (d.error) parts.push(el("p", { class: "err small" }, d.error + " (showing the saved result)"));
+    const dl = el("dl", {});
+    const row = (k, v) => { if (v != null && v !== "" && !(Array.isArray(v) && !v.length)) dl.append(el("dt", {}, k), el("dd", {}, ...(Array.isArray(v) ? v : [String(v)]))); };
+    const chips = (xs, cls) => xs.map((x) => el("span", { class: "badge" + (cls ? " " + cls : "") }, x));
+    if (id === "internetdb") {
+      if (!d.found) parts.push(el("p", { class: "muted small" }, "Shodan has no record of open services on this IP (nothing exposed, or not scanned recently)."));
+      else {
+        row("Open ports", chips(d.ports.map((p) => { const s = (PORT_NAMES[p] || ""); return p + (s ? " " + s : ""); })));
+        row("Software", chips(d.cpes.map((c) => c.replace(/^cpe:\/[aho]:/, "").replace(/:/g, " "))));
+        row("Known CVEs", d.vulns.length ? [el("span", { class: "ex-cve" }, d.vulns.length + ": "), d.vulns.slice(0, 25).join(", ") + (d.vulns.length > 25 ? " …" : "")] : null);
+        row("Tags", chips(d.tags)); row("Hostnames", d.hostnames.join(", "));
+        parts.push(dl, el("p", { class: "muted small" }, "What Shodan's own scans found listening on this host. Known CVEs are matched from software versions, not confirmed exploits."));
+      }
+    } else if (id === "greynoise") {
+      if (!d.found) parts.push(el("p", { class: "muted small" }, (d.message || "Not seen scanning the internet") + ". It is not a known mass scanner, so its activity is more targeted or low-volume."));
+      else {
+        row("Classification", el("span", { class: "badge " + (d.classification === "malicious" ? "b-obs" : d.classification === "benign" ? "b-rep" : "") }, d.classification || "unknown"));
+        row("Name / actor", d.name && d.name !== "unknown" ? d.name : null);
+        row("Mass-scanning the internet", d.noise ? "yes" : "no");
+        row("Known business service", d.riot ? "yes (common service, e.g. a CDN or cloud provider)" : null);
+        row("Last seen", d.last_seen);
+        parts.push(dl);
+      }
+    } else if (id === "rdap") {
+      if (!d.found) parts.push(el("p", { class: "muted small" }, "No registry record returned."));
+      else {
+        row("Network", [d.name, d.handle && d.handle !== d.name ? "(" + d.handle + ")" : ""].filter(Boolean).join(" "));
+        row("Range", (d.cidrs.length ? d.cidrs.join(", ") : d.range));
+        row("Organisation", d.org ? d.org.name : null); row("Address", d.org ? d.org.address : null);
+        row("Country", d.country); row("Registry", d.registry); row("Type", d.type);
+        row("Registered", d.registered ? new Date(d.registered).toLocaleDateString() : null);
+        row("Last changed", d.last_changed ? new Date(d.last_changed).toLocaleDateString() : null);
+        row("Abuse contact", d.abuse ? d.abuse.email : null);
+        parts.push(dl);
+        if (d.remarks.length) parts.push(el("p", { class: "muted small" }, d.remarks.join(" · ")));
+      }
+    }
+    parts.push(el("p", { class: "muted small" }, (d.cached ? "Saved lookup from " + new Date(d.fetched_at * 1000).toLocaleString() : "Fetched just now") + " · " + d.provider_name));
+    box.replaceChildren(...parts);
   }
 
   async function loadHost(ip, box) {
@@ -672,13 +769,15 @@
     const same = f.dst_lat === f.src_lat && f.dst_lon === f.src_lon;
     const to = f.dst_name || (same ? null : countryAt(f.dst_lat, f.dst_lon));
     const name = f.attack_name || (f.also_seen && f.also_seen.length ? "Also seen: " + f.also_seen.join(", ") : "");
-    return el("tr", { class: fresh ? "new" : "" },
+    const tr = el("tr", { class: "click" + (fresh ? " new" : ""), title: "Click for details" },
       el("td", {}, new Date(f.ts * 1000).toLocaleTimeString()),
       el("td", {}, from + " \u2192 " + (to || "target not disclosed")),
       el("td", {}, el("i", { class: "dot", style: "background:" + color }), " ", label),
       el("td", {}, ...(f.ai_target ? [el("span", { class: "badge b-ai" }, "AI target: " + f.ai_target)] : []),
         name, ...(f.cves || []).filter((c) => !name.includes(c)).map((c) => el("span", { class: "ex-cve" }, " " + c))),
       el("td", {}, f.count.toLocaleString()), el("td", {}, srcLabel));
+    tr.addEventListener("click", () => { show("map"); showArcDetail(f); });
+    return tr;
   }
   function feedEmpty(text) { $("feed-body").replaceChildren(el("tr", {}, el("td", { colspan: "6", class: "muted" }, text))); }
   const ATTACK_ROWS = 5000;   // the whole last hour in normal conditions (the API returns at most 5,000)
@@ -910,6 +1009,13 @@
       }
       $("s-lat").value = s.home ? s.home.lat : ""; $("s-lon").value = s.home ? s.home.lon : "";
       $("s-label").value = s.home ? s.home.label : "";
+      const lk = $("s-lookups"); lk.replaceChildren();
+      for (const [id, v] of Object.entries(s.lookups || {})) {
+        const cb = el("input", { type: "checkbox", id: "s-lk-" + id }); cb.checked = v.enabled;
+        lk.append(el("label", { class: "lg-toggle" }, cb, " " + v.name), el("p", { class: "muted small", style: "margin:0 0 8px 24px" }, v.about));
+      }
+      const gn = (s.lookups || {}).greynoise || {};
+      $("s-gnkey").value = ""; $("s-gnkey").placeholder = gn.has_key ? "Key saved (hidden). Enter a new key to replace" : "Not set";
       $("s-ingest").textContent ="Ingestion limits (set at install time for this hardware, in /etc/global-threat-intel/gti.env): " +
         s.ingest.max_indicators_per_source.toLocaleString() + " IPs per source, " + s.ingest.max_events_per_run + " live-feed events per fetch.";
     } catch (e) { $("s-msg").textContent = e.message; }
@@ -921,8 +1027,13 @@
       const lat = $("s-lat").value.trim(), lon = $("s-lon").value.trim();
       if ((lat === "") !== (lon === "")) throw new Error("Enter both latitude and longitude, or leave both empty.");
       const home = lat === "" ? null : { lat: parseFloat(lat), lon: parseFloat(lon), label: $("s-label").value.trim() || "This host" };
-      const s = await api("/api/settings", { method: "PUT", body: { retention_days: parseInt($("s-ret").value, 10),
-        map_max_points: parseInt($("s-pts").value, 10), min_score_default: parseInt($("s-min").value, 10), home } });
+      const body = { retention_days: parseInt($("s-ret").value, 10),
+        map_max_points: parseInt($("s-pts").value, 10), min_score_default: parseInt($("s-min").value, 10), home };
+      for (const id of Object.keys((S.settings || {}).lookups || {})) { const cb = $("s-lk-" + id); if (cb) body["lookup_" + id] = cb.checked ? 1 : 0; }
+      if ($("s-gnkey").value.trim()) body.greynoise_key = $("s-gnkey").value.trim();
+      const s = await api("/api/settings", { method: "PUT", body });
+      S.settings = Object.assign(S.settings || {}, s); $("s-gnkey").value = "";
+      $("s-gnkey").placeholder = s.lookups && s.lookups.greynoise && s.lookups.greynoise.has_key ? "Key saved (hidden). Enter a new key to replace" : "Not set";
       m.textContent = "Saved."; $("m-min").value = $("s-min").value; setHome(s.home);
     } catch (err) { m.textContent = err.message; m.className = "err"; }
   });
@@ -934,6 +1045,12 @@
       $("s-lat").value = r.lat; $("s-lon").value = r.lon; $("s-label").value = r.label;
       m.textContent = "Suggested from GeoIP (approximate, city level). Press Save to use it.";
     } catch (err) { m.textContent = err.message; m.className = "err"; }
+  });
+  $("s-gnkey-clear").addEventListener("click", async () => {
+    const m = $("s-msg"); m.className = "";
+    try { await api("/api/settings", { method: "PUT", body: { greynoise_key: "" } }); $("s-gnkey").value = "";
+      $("s-gnkey").placeholder = "Not set"; m.textContent = "GreyNoise key removed."; }
+    catch (err) { m.textContent = err.message; m.className = "err"; }
   });
   $("s-clear").addEventListener("click", () => { $("s-lat").value = ""; $("s-lon").value = ""; $("s-label").value = ""; $("s-msg").textContent = "Press Save to remove the location."; });
   $("pw-form").addEventListener("submit", async (e) => {

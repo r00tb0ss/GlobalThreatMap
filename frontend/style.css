@@ -176,3 +176,5 @@ i.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
 .feed-tbl td { white-space: normal; }
 .feed-tbl td:first-child { white-space: nowrap; }
 .ip-link { color: var(--accent, #58a6ff); text-decoration: underline; text-underline-offset: 2px; }
+.arc-hit { cursor: pointer; }
+.lk-box dd .badge { margin: 1px 3px 1px 0; }

@@ -88,7 +88,9 @@ There is **no database or cache server**: no PostgreSQL port, no Redis port. Dat
 `/var/lib/global-threat-intel`. Outbound HTTPS (443) only, to: feodotracker.abuse.ch, lists.blocklist.de,
 cinsscore.com, rules.emergingthreats.net, api.abuseipdb.com (if enabled), threat-map.greynoise.io,
 threatmap-api.checkpoint.com, livethreatmap.radware.com (which currently redirects to ltm-prod-api.radware.com),
-download.db-ip.com, your DNS resolver for reverse-DNS lookups when you open an IP, and pypi.org during install/update
+download.db-ip.com; when you open an IP (each switchable in Settings): your DNS resolver (reverse DNS),
+internetdb.shodan.io, api.greynoise.io, rdap.org and the registry it redirects to (rdap.arin.net, rdap.db.ripe.net,
+rdap.apnic.net, rdap.lacnic.net, rdap.afrinic.net); and pypi.org during install/update
 (online package only). **Measured: about 200 MB/day of downloads** with every source on (6-minute sample,
 see TEST-REPORT.md), most of it Radware (see DATA-SOURCES.md). `sudo gti health` shows the live rate.
 Disable Radware on the Sources page on a metered connection.

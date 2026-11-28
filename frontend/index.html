@@ -94,6 +94,12 @@
       <label>Label <input id="s-label" maxlength="40" placeholder="Home lab"></label>
       <p><button type="button" id="s-locate" class="ghost">Suggest from my public IP</button>
          <button type="button" id="s-clear" class="ghost">Clear location</button></p>
+      <h3>IP lookups (info box)</h3>
+      <p class="muted small">When you open an IP, these free services are asked about it (the IP is sent to them). Results are cached for 24 hours.</p>
+      <div id="s-lookups"></div>
+      <label>GreyNoise API key (optional, free account: more lookups than the ~25 per week allowed without one)
+        <input id="s-gnkey" type="password" autocomplete="off" maxlength="200" placeholder="Not set"></label>
+      <p><button type="button" id="s-gnkey-clear" class="ghost">Remove GreyNoise key</button></p>
       <p id="s-msg" role="status"></p>
       <button type="submit">Save</button>
       <p id="s-ingest" class="muted small"></p>

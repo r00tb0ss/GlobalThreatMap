@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import __version__, auth, config, feeds as F, intel, scoring
+from . import __version__, auth, config, feeds as F, intel, lookups, scoring
 from .collector import Collector, gunzip_bounded
 from .db import Database, now
 from .geo import Geo
@@ -35,6 +35,10 @@ SETTING_DEFS = {   # key: (type, min, max, default)
     "retention_days": (int, 1, 3650, None),
     "map_max_points": (int, 100, 20000, 5000),
     "min_score_default": (int, 0, 100, 0),
+    # per-IP lookups from free third-party services (1 = on); each sends the IP being investigated to that service
+    "lookup_internetdb": (int, 0, 1, 1),
+    "lookup_greynoise": (int, 0, 1, 1),
+    "lookup_rdap": (int, 0, 1, 1),
 }
 
 
@@ -536,6 +540,58 @@ def create_app(cfg=None, fetcher=None, journal_reader=None, stream_opener=None, 
                 "first_seen": min(r["first_seen"] for r in rows), "last_seen": max(r["last_seen"] for r in rows),
                 "listed_in_same_asn": same_asn, "listed_in_same_24": same24}
 
+    @app.get("/api/ip/{ip}/lookup/{provider}")
+    def ip_lookup(ip: str, provider: str, s=Depends(current)):
+        """Free, keyless per-IP enrichment (Shodan InternetDB, GreyNoise Community, RDAP). Runs only for public IPs
+        already in the database, only when that lookup is enabled in Settings; cached for LOOKUP_TTL."""
+        import json
+        import urllib.error
+        p = lookups.PROVIDERS.get(provider)
+        if not p:
+            raise HTTPException(404, "Unknown lookup")
+        norm = F.norm_ip(ip)
+        if not norm:
+            raise HTTPException(422, "Not a public IP address")
+        with db.conn() as c:
+            if not c.execute("SELECT 1 FROM indicators WHERE ip=? LIMIT 1", (norm,)).fetchone():
+                raise HTTPException(404, "No intelligence on this IP")
+            hit = c.execute("SELECT fetched_at, data FROM ip_lookups WHERE ip=? AND provider=?",
+                            (norm, provider)).fetchone()
+        meta = {"provider": provider, "provider_name": p["name"], "about": p["about"]}  # "name" belongs to the data
+        key = (db.get_setting(p["key_setting"]) or "") if p.get("key_setting") else ""
+        headers = {**p["headers"], **({p["key_header"]: key} if key else {})}
+        if not get_setting_int(p["setting"]):
+            return {**meta, "available": False, "reason": p["name"] + " lookups are switched off in Settings."}
+        if hit and now() - hit["fetched_at"] < LOOKUP_TTL:
+            return {**meta, "available": True, "cached": True, "fetched_at": hit["fetched_at"], **json.loads(hit["data"])}
+        try:
+            data = p["parse"](json.loads(lookup_fetcher(p["url"](norm), headers)))
+        except urllib.error.HTTPError as e:
+            if e.code == 404:                          # these services answer 404 for "nothing known about this IP"
+                data = dict(p["not_found"])
+            else:
+                msg = (f"{p['name']} lookup limit reached" + ("" if key else "; " + p["limit_note"] if p.get("limit_note") else "")
+                       if e.code == 429 else
+                       f"{p['name']} now requires an account or key (HTTP {e.code})" if e.code in (401, 403) else
+                       f"{p['name']} returned HTTP {e.code}")
+                if hit:
+                    return {**meta, "available": True, "cached": True, "stale": True, "error": msg,
+                            "fetched_at": hit["fetched_at"], **json.loads(hit["data"])}
+                raise HTTPException(502, msg)
+        except Exception as e:
+            msg = f"{p['name']} lookup failed: {type(e).__name__}: {e}"
+            msg = (msg.replace(key, "***") if key else msg)[:300]
+            if hit:
+                return {**meta, "available": True, "cached": True, "stale": True, "error": msg,
+                        "fetched_at": hit["fetched_at"], **json.loads(hit["data"])}
+            raise HTTPException(502, msg)
+        t = now()
+        with db.conn() as c:
+            c.execute("""INSERT INTO ip_lookups(ip, provider, fetched_at, data) VALUES(?, ?, ?, ?)
+                         ON CONFLICT(ip, provider) DO UPDATE SET fetched_at=excluded.fetched_at, data=excluded.data""",
+                      (norm, provider, t, json.dumps(data)))
+        return {**meta, "available": True, "cached": False, "fetched_at": t, **data}
+
     @app.get("/api/ip/{ip}/abuseipdb")
     def ip_abuseipdb(ip: str, s=Depends(current)):
         """Per-IP report details from AbuseIPDB (what users reported this IP doing). Uses the server-side key;
@@ -687,6 +743,9 @@ def create_app(cfg=None, fetcher=None, journal_reader=None, stream_opener=None, 
                 "retention_days": get_setting_int("retention_days"),
                 "map_max_points": get_setting_int("map_max_points"),
                 "min_score_default": get_setting_int("min_score_default"),
+                "lookups": {k: {"name": v["name"], "about": v["about"], "enabled": bool(get_setting_int(v["setting"])),
+                                **({"has_key": bool(db.get_setting(v["key_setting"]))} if v.get("key_setting") else {})}
+                            for k, v in lookups.PROVIDERS.items()},
                 "limits": {k: {"min": v[1], "max": v[2]} for k, v in SETTING_DEFS.items()},
                 "geoip_available": geo.available,
                 "ingest": {"max_indicators_per_source": cfg.max_indicators_per_source,
@@ -699,6 +758,16 @@ def create_app(cfg=None, fetcher=None, journal_reader=None, stream_opener=None, 
     @app.put("/api/settings")
     def put_settings(body: dict, s=Depends(current_csrf)):
         clean = {}
+        for pid, pv in lookups.PROVIDERS.items():      # optional lookup keys: write-only, never returned
+            ks = pv.get("key_setting")
+            if ks and ks in body:
+                k = body.pop(ks)
+                if k is None or (isinstance(k, str) and not k.strip()):
+                    clean[ks] = ""
+                elif not isinstance(k, str) or len(k.strip()) > 200 or not all(ch.isalnum() or ch in "-_." for ch in k.strip()):
+                    raise HTTPException(422, f"{pv['name']} key: letters, digits, '-', '_' and '.' only, at most 200")
+                else:
+                    clean[ks] = k.strip()
         if "home" in body:
             h = body.pop("home")
             if h is None:

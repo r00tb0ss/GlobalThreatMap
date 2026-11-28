@@ -1,4 +1,4 @@
-# Test report: Global Threat Intelligence Platform 1.2.1
+# Test report: Global Threat Intelligence Platform 1.3.0
 
 Date: 2026-11-18. Tested application version: **1.2.0** (release archives in `dist/`, checksums in `dist/SHA256SUMS`).
 1.1.0 added the Check Point and Radware arc sources; 1.2.0 adds the "What this IP is doing" panel, host details (reverse DNS, network blocks, neighbours), blocklist.de
@@ -39,7 +39,7 @@ fresh), and there is no real network interface or router in front of it.
 What *was* verified for ARM64: `pip download --only-binary --platform manylinux2014_aarch64` resolved every dependency for
 CPython 3.11, 3.12, 3.13 and (since 1.2.1) 3.14 (no source builds needed), and those wheels are bundled in the offline package.
 
-## Automated tests: 91 passed, 0 failed (1.2.1)
+## Automated tests: 94 passed, 0 failed (1.3.0)
 
 Run on Windows/Python 3.13 and on Ubuntu 26.04/Python 3.14 (1.2.1); 1.2.0 also on Ubuntu 24.04/Python 3.12.
 
@@ -111,6 +111,17 @@ no third-party URLs, vendored-file integrity. `shellcheck -S warning` is clean o
     replay). They now load at start and refresh every minute.
 21. Replay was on by default and labelled "last 24h", but replayed arcs only covered the last hour and looped. Live
     is now the default; replay is labelled as a loop of recorded data with its real time ranges.
+
+## 1.3.0: host lookups (Shodan InternetDB, GreyNoise, RDAP) and clickable arcs
+
+| Test | Result |
+|---|---|
+| Parsers against the live services (8.8.8.8 and listed IPs) | **Pass**: InternetDB (ports, CPEs, hostnames; 404 = nothing known), RDAP via rdap.org for ARIN, RIPE NCC and APNIC records (owner, range, dates, abuse contact) |
+| GreyNoise Community without a key | Returned **429**: the keyless quota is now ~25 lookups/week and was already used from this network. The panel says so and points to the optional key. A successful GreyNoise response was **not** seen live; its parser is covered by unit tests with the documented response format |
+| Info box in the browser (dev server, live data) | **Pass**: e.g. a Feodo-listed QakBot C2 showed nginx + a RustDesk relay (port 21116), hostname, SAKURA Internet block, APNIC record and abuse contact |
+| Clicking an arc on the map, an arc row in the ticker, a row in Live feed → Attacks | **Pass**: detail panel with type, exploit, areas and precision, count, time, source and why no IP is available |
+| `gti update` 1.2.1 -> 1.3.0 on Ubuntu 26.04 (uutils df, Python 3.14) | **Pass** in 16 s: backup first, 41,411 indicators and settings kept, healthy, no journal warnings; lookups run from the installed code as the service user (InternetDB and RDAP OK; GreyNoise 429 = keyless weekly quota) |
+| Unit tests (new) | lookups cached, switched off in Settings (no request), unknown provider / private / unlisted IPs refused without a request, 404 handled as "nothing known", GreyNoise key write-only, sent as header, scrubbed from errors |
 
 ## 1.2.1: Ubuntu 25.10+ (uutils coreutils) and Python 3.14
 
