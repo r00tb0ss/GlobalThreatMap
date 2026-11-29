@@ -64,6 +64,15 @@ MIGRATIONS = [
       PRIMARY KEY(ip, provider));
     CREATE INDEX ix_lookups_at ON ip_lookups(fetched_at);
     """,
+    # 6: remote sensors (other machines push their own observations with a per-sensor token)
+    """
+    CREATE TABLE sensors(
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, token_hash TEXT NOT NULL,
+      enabled INTEGER NOT NULL DEFAULT 1, lat REAL, lon REAL,
+      created_at INTEGER NOT NULL, last_seen INTEGER, last_ip TEXT, last_version TEXT,
+      events_total INTEGER NOT NULL DEFAULT 0);
+    ALTER TABLE events ADD COLUMN sensor_id TEXT;
+    """,
 ]
 
 

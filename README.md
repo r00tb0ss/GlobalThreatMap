@@ -42,6 +42,8 @@ and every item on screen says where it came from.
   - **Attacks:** every attack from the last hour, with exploits and CVEs, malware, botnets, scanners and MITRE
     tactics from the threat maps. Attacks on your own machine show the attacker's IP: click it to investigate.
     The vendor threat maps publish no attacker IPs, so their rows show the area only.
+- **Remote sensors.** Add other machines (Pis, VPSs, Cowrie honeypots) under Settings > Sensors; they push their own
+  SSH/firewall observations with real attacker IPs, and arcs end at each sensor.
 - **Live ticker** on the map, and an optional replay of recent history.
 - **Updates from GitHub**: the version is shown in the top bar; **Settings → Update** checks daily and notifies you,
   or installs automatically if you choose. Each update is SHA-256 verified, backed up first and rolled back on failure.

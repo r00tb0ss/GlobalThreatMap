@@ -93,6 +93,40 @@ def read_journal(cursor):
     return recs, last
 
 
+REMOTE_CATEGORIES = ("ssh_bruteforce", "blocked_connection")
+REMOTE_PROTOS = ("tcp", "udp", "icmp")
+REMOTE_MAX_EVENTS = 500
+REMOTE_MAX_AGE = 86400     # older events are clamped to "now" rather than back-dating the database
+REMOTE_MAX_FUTURE = 300
+
+
+def parse_remote_batch(events, now_ts):
+    """Validate events pushed by a remote sensor. Returns (records, rejected_count). Never trusts the sender:
+    only globally-routable IPs, known categories, sane ports/protocols and timestamps are kept."""
+    recs, bad = [], 0
+    if not isinstance(events, list):
+        return recs, 0
+    for e in events[:REMOTE_MAX_EVENTS]:
+        if not isinstance(e, dict) or not isinstance(e.get("ip"), str) or e.get("category") not in REMOTE_CATEGORIES:
+            bad += 1
+            continue
+        ip = norm_ip(e["ip"])
+        if not ip:
+            bad += 1
+            continue
+        port = e.get("port")
+        port = port if isinstance(port, int) and not isinstance(port, bool) and 0 < port < 65536 else None
+        proto = e.get("proto")
+        proto = proto.lower() if isinstance(proto, str) and proto.lower() in REMOTE_PROTOS else None
+        ts = e.get("ts")
+        if isinstance(ts, bool) or not isinstance(ts, (int, float)) or not now_ts - REMOTE_MAX_AGE <= ts <= now_ts + REMOTE_MAX_FUTURE:
+            ts = now_ts
+        recs.append({"ip": ip, "category": e["category"], "port": 22 if e["category"] == "ssh_bruteforce" and port is None else port,
+                     "proto": proto or ("tcp" if e["category"] == "ssh_bruteforce" else None), "ts": int(ts)})
+    bad += max(0, len(events) - REMOTE_MAX_EVENTS)
+    return recs, bad
+
+
 def parse_text_dump(text):
     """Testing/diagnostics helper: `journalctl -o json` output as a string -> records."""
     recs = []

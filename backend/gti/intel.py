@@ -163,10 +163,11 @@ def activity(indicators, events):
         if obs == "direct_observation":
             ports = sorted({e["port"] for e in events if e.get("source") == src and e.get("port")} |
                            ({r["port"]} if r.get("port") else set()))
+            me = "one of your remote sensors" if src == "remote_sensors" else "this machine"
             if r["category"] == "ssh_bruteforce":
-                text = f"Tried to log in to this machine over SSH and failed {r.get('hits', 1)} time(s)."
+                text = f"Tried to log in to {me} over SSH and failed {r.get('hits', 1)} time(s)."
             else:
-                text = (f"Sent {r.get('hits', 1)} connection attempt(s) to this machine that the firewall blocked"
+                text = (f"Sent {r.get('hits', 1)} connection attempt(s) to {me} that the firewall blocked"
                         + (" (ports " + ", ".join(map(str, ports)) + ")." if ports else "."))
             out.append({"what": text, "source": src, "observation_type": obs, "kind": "observed",
                         "ports": [port_info(p) for p in ports]})
@@ -196,10 +197,11 @@ def short_activity(source, category, malware=None, port=None, tags=None):
     svc = (PORT_SERVICES.get(int(port)) or (None,))[0] if port else None
     if category == "botnet_c2":
         return f"Botnet C2 server{' for ' + malware if malware else ''}{f' (port {port})' if port else ''}"
+    me = "one of your sensors" if source == "remote_sensors" else "this machine"
     if category == "ssh_bruteforce":
-        return "SSH password guessing against this machine"
+        return f"SSH password guessing against {me}"
     if category == "blocked_connection":
-        return "Blocked connection to this machine" + (f" on port {port} ({svc})" if svc else f" on port {port}" if port else "")
+        return f"Blocked connection to {me}" + (f" on port {port} ({svc})" if svc else f" on port {port}" if port else "")
     if category == "compromised_host":
         return "Compromised host used for attacks"
     attacks = [TAG_SHORT[t] for t in tags if t not in ("bots", "strongips")]

@@ -282,7 +282,7 @@ def test_migration_v4_to_v5_keeps_data(tmp_path):
     con.commit()
     con.close()
     db = Database(p)
-    assert db.schema_version() == len(MIGRATIONS) == 5
+    assert db.schema_version() == len(MIGRATIONS) == 6
     with db.conn() as c:
         assert c.execute("SELECT ip, tags FROM indicators").fetchall()[0][:] == ("8.8.8.8", None)
         assert c.execute("SELECT name FROM sqlite_master WHERE name='ip_lookups'").fetchone()

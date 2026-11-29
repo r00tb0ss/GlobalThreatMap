@@ -81,7 +81,41 @@
   <section id="view-sources" class="view hidden"><div id="sources"></div></section>
 
   <section id="view-settings" class="view hidden">
-    <section id="upd-card" class="card wide upd-card" aria-labelledby="u-title">
+    <nav id="s-tabs" class="subtabs" role="tablist" aria-label="Settings sections">
+      <button type="button" role="tab" data-stab="general" class="active">General</button>
+      <button type="button" role="tab" data-stab="sensors">Sensors</button>
+      <button type="button" role="tab" data-stab="lookups">IP lookups</button>
+      <button type="button" role="tab" data-stab="updates">Updates</button>
+      <button type="button" role="tab" data-stab="account">Account</button>
+    </nav>
+    <section id="sensors-card" class="card wide stab hidden" data-stab="sensors" aria-labelledby="sn-title">
+      <h2 id="sn-title">Remote sensors</h2>
+      <p class="muted small">A sensor is another machine of yours (a Raspberry Pi, a VPS, a honeypot box) that watches its own SSH logins and firewall blocks and sends them here. Their attackers appear on the map and in the live feed as <strong>observed</strong>, with arcs ending at the sensor's location. Each sensor has its own token that you can revoke. The built-in sensor for <em>this</em> machine is on the Sources page.</p>
+      <div class="tblwrap"><table class="tbl small" id="sn-tbl"><thead><tr><th>Name</th><th>Status</th><th>Last seen</th><th>Events</th><th>Location</th><th></th></tr></thead>
+        <tbody id="sn-body"></tbody></table></div>
+      <p id="sn-empty" class="muted small hidden">No sensors yet. Add one below.</p>
+      <h3>Add a sensor</h3>
+      <form id="sn-form">
+        <label>Name <input id="sn-name" maxlength="40" required placeholder="Garage Pi"></label>
+        <div class="row2">
+          <label>Latitude (optional) <input id="sn-lat" type="number" step="any" min="-90" max="90"></label>
+          <label>Longitude (optional) <input id="sn-lon" type="number" step="any" min="-180" max="180"></label>
+        </div>
+        <p class="muted small">With a location, arcs end at the sensor on the map. Without one, its attackers are shown as pulses only.</p>
+        <button type="submit">Add sensor</button>
+      </form>
+      <p id="sn-msg" role="status" class="small"></p>
+      <div id="sn-new" class="sn-new hidden" role="region" aria-label="New sensor token">
+        <strong id="sn-new-title"></strong>
+        <p class="small">Copy the token now. It is shown <strong>once</strong>; if you lose it, use "New token".</p>
+        <label>Token <input id="sn-token" readonly class="mono" spellcheck="false"></label>
+        <p class="small">On the sensor machine (Python 3, nothing else to install):</p>
+        <pre id="sn-cmd" class="upd-log"></pre>
+        <p class="small muted" id="sn-hint"></p>
+        <p><button type="button" id="sn-copy" class="ghost">Copy command</button> <button type="button" id="sn-done" class="ghost">Done</button></p>
+      </div>
+    </section>
+    <section id="upd-card" class="card wide upd-card stab hidden" data-stab="updates" aria-labelledby="u-title">
       <div class="upd-head">
         <svg class="upd-logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h4l2.5-6 4 12 3-9 2 3H22"/></svg>
         <div>
@@ -114,7 +148,8 @@
       <p class="muted small">Your history, settings, keys and login are kept. Downloaded releases are checked against the SHA-256 checksum published with the release. An uploaded package is copied by the root updater and checked against the checksum published on GitHub for that version (or, for a version not on GitHub, the .sha256 you upload with it). The database is backed up first, and if anything goes wrong the previous version is restored automatically. Only install manually supplied files from a source you trust.</p>
       <details id="u-logbox"><summary>Update log</summary><pre id="u-log" class="upd-log">No update has run yet.</pre></details>
     </section>
-    <form id="settings-form" class="card wide">
+    <form id="settings-form" class="card wide stab" data-stab="general lookups">
+     <div class="stab" data-stab="general">
       <h2>Dashboard and data</h2>
       <label>Retention (days) <input id="s-ret" type="number" required></label>
       <label>Max map points <input id="s-pts" type="number" required></label>
@@ -128,17 +163,20 @@
       <label>Label <input id="s-label" maxlength="40" placeholder="Home lab"></label>
       <p><button type="button" id="s-locate" class="ghost">Suggest from my public IP</button>
          <button type="button" id="s-clear" class="ghost">Clear location</button></p>
-      <h3>IP lookups (info box)</h3>
+      <p id="s-ingest" class="muted small"></p>
+     </div>
+     <div class="stab hidden" data-stab="lookups">
+      <h2>IP lookups (info box)</h2>
       <p class="muted small">When you open an IP, these free services are asked about it (the IP is sent to them). Results are cached for 24 hours.</p>
       <div id="s-lookups"></div>
       <label>GreyNoise API key (optional, free account: more lookups than the ~25 per week allowed without one)
         <input id="s-gnkey" type="password" autocomplete="off" maxlength="200" placeholder="Not set"></label>
       <p><button type="button" id="s-gnkey-clear" class="ghost">Remove GreyNoise key</button></p>
+     </div>
       <p id="s-msg" role="status"></p>
       <button type="submit">Save</button>
-      <p id="s-ingest" class="muted small"></p>
     </form>
-    <form id="pw-form" class="card wide">
+    <form id="pw-form" class="card wide stab hidden" data-stab="account">
       <h2>Change password</h2>
       <label>Current password <input id="p-cur" type="password" autocomplete="current-password" required></label>
       <label>New password (12+ characters) <input id="p-new" type="password" autocomplete="new-password" required></label>

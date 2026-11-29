@@ -11,7 +11,8 @@ from . import sensor as SENSOR
 from .db import now
 
 SENSOR_ACTIVE_WINDOW = 7 * 86400   # an observed attacker stays "active" on the map for 7 days after its last hit
-EV_COLS = ("id", "ts", "ip", "source", "category", "malware", "observation_type", "country", "lat", "lon", "port", "proto")
+EV_COLS = ("id", "ts", "ip", "source", "category", "malware", "observation_type", "country", "lat", "lon", "port", "proto",
+           "sensor_id")
 
 log = logging.getLogger("gti.collector")
 RETRY_AFTER_FAILURE = 900
@@ -84,6 +85,18 @@ class Collector:
             recs, new_cursor = self.journal_reader(cursor)
         except Exception as e:
             return self._fail(fid, self._describe(e, None))
+        return self._store_observations(fid, recs, t0, new_cursor=new_cursor)
+
+    def ingest_remote(self, sensor_id, recs):
+        """Store observations pushed by a remote sensor (already validated by sensor.parse_remote_batch).
+        An empty batch is a heartbeat: it keeps the source marked healthy while the sensor is quiet."""
+        fid = "remote_sensors"
+        t0 = now()
+        with self.db.conn() as c:
+            c.execute("UPDATE sources SET last_attempt=? WHERE id=?", (t0, fid))
+        return self._store_observations(fid, recs, t0, sensor_id=sensor_id)
+
+    def _store_observations(self, fid, recs, t0, new_cursor=None, sensor_id=None):
         # aggregate: hits per (ip, category); one live event per (ip, category, port) per run
         agg, ev_keys = {}, set()
         for r in recs:
@@ -115,9 +128,9 @@ class Collector:
                     continue
                 g = self.geo.lookup(r["ip"])
                 e = (r["ts"] or t0, r["ip"], fid, r["category"], None, SENSOR.OBSERVATION_TYPE,
-                     g["country"], g["lat"], g["lon"], r.get("port"), r.get("proto"))
-                cur = c.execute("""INSERT INTO events(ts,ip,source,category,malware,observation_type,country,lat,lon,port,proto)
-                                   VALUES(?,?,?,?,?,?,?,?,?,?,?)""", e)
+                     g["country"], g["lat"], g["lon"], r.get("port"), r.get("proto"), sensor_id)
+                cur = c.execute("""INSERT INTO events(ts,ip,source,category,malware,observation_type,country,lat,lon,port,proto,sensor_id)
+                                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""", e)
                 events.append((cur.lastrowid,) + e)
             c.execute("UPDATE indicators SET active=0 WHERE source=? AND last_seen<?", (fid, t0 - SENSOR_ACTIVE_WINDOW))
             if new_cursor:
@@ -232,6 +245,8 @@ class Collector:
             return self.run_radware(fid)
         if feed.get("kind") == "stream":
             return {"ok": True, "count": 0, "new_events": 0, "note": "streaming source: runs continuously"}
+        if feed.get("kind") == "remote":
+            return {"ok": True, "count": 0, "new_events": 0, "note": "remote sensors push their own data"}
         t0 = now()
         with self.db.conn() as c:
             src = c.execute("SELECT * FROM sources WHERE id=?", (fid,)).fetchone()
@@ -371,7 +386,7 @@ class Collector:
     def next_run(r, f):
         """When the scheduler will next run this source (epoch seconds; the loop checks every 30 s).
         None for disabled or streaming sources. A failed source is retried sooner (RETRY_AFTER_FAILURE)."""
-        if not r["enabled"] or f.get("kind") == "stream":
+        if not r["enabled"] or f.get("kind") in ("stream", "remote"):
             return None
         last = r["last_attempt"] or 0
         failed = r["last_error"] and not r["last_error"].startswith("list truncated") and (r["last_success"] or 0) < last

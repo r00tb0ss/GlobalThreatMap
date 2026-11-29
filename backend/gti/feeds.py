@@ -256,6 +256,11 @@ FEEDS = {
                          kind="sensor",
                          desc="SSH login failures and UFW firewall blocks seen by this machine's own logs. "
                               "Direct observations of traffic sent to this host. No key required."),
+    "remote_sensors": dict(name="Remote sensors (yours)", url=None, parse=None, weight=60, interval=60, key=None,
+                           kind="remote",
+                           desc="SSH login failures and firewall blocks seen by your own other machines that push "
+                                "their observations here (Settings, Sensors). Direct observations by your sensors; "
+                                "arcs end at each sensor's location. No key required."),
     "greynoise_map": dict(name="GreyNoise global sensor network", url="https://threat-map.greynoise.io/api/activity-beacons",
                           parse=parse_greynoise_beacons, weight=0, interval=60, key=None, kind="flows", keep_hours=72,
                           desc="Live arcs from attacker areas to GreyNoise honeypot sensors worldwide, classified by "
@@ -287,7 +292,7 @@ CATEGORIES = {   # id -> (label, observation type it comes from)
 
 def observation_type(fid):
     kind = FEEDS.get(fid, {}).get("kind")
-    if kind == "sensor":
+    if kind in ("sensor", "remote"):
         return "direct_observation"
     if kind == "flows":
         return "sensor_network_observation"

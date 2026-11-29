@@ -137,6 +137,42 @@ To reach the dashboard by a name (e.g. `threats.lan`), add it to `GTI_HTTPS_NAME
 `/etc/global-threat-intel/gti.env` and run `sudo gti https refresh`. Offline installs need the `caddy` package
 installed beforehand.
 
+## Remote sensors (optional)
+
+Other machines of yours (a Pi, a VPS, a honeypot box) can report what *they* see, with real attacker IPs, in real
+time. In the dashboard open **Settings > Sensors > Add a sensor**, give it a name (and optionally its latitude and
+longitude so arcs end there). The token is shown once. On the sensor machine (Python 3 and `journalctl`, nothing
+else to install):
+
+```bash
+curl -fsSO https://<dashboard>/gti-sensor-agent.py
+python3 gti-sensor-agent.py --url https://<dashboard> --token <id.secret>
+# optional: --cowrie-log /home/cowrie/cowrie/var/log/cowrie/cowrie.json, --cafile ca.crt or --insecure (self-signed HTTPS)
+```
+
+To keep it running, create `/etc/systemd/system/gti-sensor.service` on the sensor machine (put the token in a
+root-only file, `chmod 600 /etc/gti-sensor.token`):
+
+```ini
+[Unit]
+Description=Global Threat Intel sensor agent
+After=network-online.target
+[Service]
+ExecStart=/usr/bin/python3 /opt/gti-sensor-agent.py --url https://<dashboard> --token-file /etc/gti-sensor.token
+Restart=always
+RestartSec=10
+DynamicUser=yes
+SupplementaryGroups=systemd-journal
+[Install]
+WantedBy=multi-user.target
+```
+
+What the agent sends: attacker IP, category (SSH failure or firewall block), port, protocol and time. Only globally
+routable IPs are sent; the dashboard re-checks everything. It sends a heartbeat every 30 s, so the Sensors tab shows
+Online/Offline. Revoke a sensor with **Delete** or **New token**. Use HTTPS (above) when the sensor is not on your
+LAN: over plain HTTP the token travels unencrypted. The sensor needs to reach the dashboard's port (443 with HTTPS,
+otherwise 8080).
+
 ## Raspberry Pi notes
 
 - **Pi 4 and Pi 5 use the same procedure.** Use the 64-bit Raspberry Pi OS (Lite is fine).

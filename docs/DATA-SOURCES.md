@@ -18,6 +18,7 @@ Every record carries its source and an **observation type**:
 | AbuseIPDB blacklist | third-party report (reported attacker) | **yes**, free account at abuseipdb.com | 24 h | dots, IP detail, per-IP report lookups |
 | Local sensor (this host) | direct observation: SSH auth failures, UFW blocks from the systemd journal | no | 1 min | dots + arcs to your location |
 | GreyNoise global sensor network | sensor-network observation, attacker area to GreyNoise sensor, MITRE tactic | no | 1 min | arcs + sensor diamonds |
+| Remote sensors (yours) | direct observation by your other machines: SSH auth failures, firewall blocks, optionally a Cowrie honeypot log | no (per-sensor token) | pushed every ~30 s | dots + arcs to each sensor |
 | Check Point ThreatCloud live map | vendor telemetry: attack name (often with CVE), type, source and target region | no | live stream | arcs |
 | Radware live threat map | vendor telemetry: attack type, source and target country (playback, see below) | no | 1 min | arcs, or pulses when no target |
 

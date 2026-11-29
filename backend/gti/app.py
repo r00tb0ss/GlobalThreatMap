@@ -1,7 +1,9 @@
 """FastAPI application: API, WebSocket live feed, static dashboard."""
 import asyncio
+import hashlib
 import hmac
 import ipaddress
+import json
 import logging
 import mimetypes
 import os
@@ -16,7 +18,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import __version__, auth, config, feeds as F, intel, lookups, scoring
+from . import __version__, auth, config, feeds as F, intel, lookups, scoring, sensor as SENSOR
 from .collector import Collector, gunzip_bounded
 from .db import Database, now
 from .geo import Geo
@@ -919,6 +921,144 @@ def create_app(cfg=None, fetcher=None, journal_reader=None, stream_opener=None, 
         for k, v in clean.items():
             db.set_setting(k, v)
         return settings_view()
+
+    # ---- remote sensors: other machines push what THEY observe; each has its own revocable token ----
+    SENSOR_MAX = 20
+    SENSOR_BODY_MAX = 1_000_000
+    SENSOR_CALLS_PER_MIN = 120
+    sensor_calls = {}
+
+    def new_sensor_token():
+        sid, secret = secrets.token_hex(4), secrets.token_urlsafe(24)
+        return sid, f"{sid}.{secret}", hashlib.sha256(secret.encode()).hexdigest()
+
+    def sensor_view(r):
+        seen = r["last_seen"]
+        status = ("disabled" if not r["enabled"] else "never" if not seen
+                  else "online" if now() - seen < 300 else "offline")
+        return {"id": r["id"], "name": r["name"], "enabled": bool(r["enabled"]), "lat": r["lat"], "lon": r["lon"],
+                "created_at": r["created_at"], "last_seen": seen, "last_ip": r["last_ip"],
+                "last_version": r["last_version"], "events_total": r["events_total"], "status": status}
+
+    def sensor_fields(body, partial):
+        """Validate name / enabled / location from a request body. Returns a dict of columns to set."""
+        out = {}
+        if "name" in body or not partial:
+            name = body.get("name")
+            name = name.strip() if isinstance(name, str) else ""
+            if not 1 <= len(name) <= 40 or not name.isprintable():
+                raise HTTPException(422, "Name must be 1-40 printable characters")
+            out["name"] = name
+        if "enabled" in body:
+            if not isinstance(body["enabled"], bool):
+                raise HTTPException(422, "enabled must be true or false")
+            out["enabled"] = int(body["enabled"])
+        if "lat" in body or "lon" in body:
+            lat, lon = body.get("lat"), body.get("lon")
+            if lat is None and lon is None:
+                out["lat"] = out["lon"] = None
+            else:
+                for nm, v, lim in (("lat", lat, 90), ("lon", lon, 180)):
+                    if isinstance(v, bool) or not isinstance(v, (int, float)) or not -lim <= v <= lim:
+                        raise HTTPException(422, f"{nm} must be a number between -{lim} and {lim} (or both empty)")
+                out["lat"], out["lon"] = round(float(lat), 4), round(float(lon), 4)
+        return out
+
+    @app.get("/api/sensors")
+    def sensors_list(s=Depends(current)):
+        with db.conn() as c:
+            rows = [sensor_view(r) for r in c.execute("SELECT * FROM sensors ORDER BY created_at")]
+        src = source_rows().get("remote_sensors")
+        return {"sensors": rows, "limit": SENSOR_MAX, "source_enabled": bool(src and src["enabled"])}
+
+    @app.post("/api/sensors")
+    def sensor_create(body: dict, s=Depends(current_csrf)):
+        f = sensor_fields(body, partial=False)
+        sid, token, h = new_sensor_token()
+        with db.tx() as c:
+            if c.execute("SELECT COUNT(*) FROM sensors").fetchone()[0] >= SENSOR_MAX:
+                raise HTTPException(409, f"At most {SENSOR_MAX} sensors")
+            c.execute("INSERT INTO sensors(id,name,token_hash,enabled,lat,lon,created_at) VALUES(?,?,?,?,?,?,?)",
+                      (sid, f["name"], h, f.get("enabled", 1), f.get("lat"), f.get("lon"), now()))
+            row = c.execute("SELECT * FROM sensors WHERE id=?", (sid,)).fetchone()
+        return {**sensor_view(row), "token": token}     # the token is shown once; only its hash is stored
+
+    @app.put("/api/sensors/{sid}")
+    def sensor_update(sid: str, body: dict, s=Depends(current_csrf)):
+        f = sensor_fields(body, partial=True)
+        with db.tx() as c:
+            if not c.execute("SELECT 1 FROM sensors WHERE id=?", (sid,)).fetchone():
+                raise HTTPException(404, "Unknown sensor")
+            if f:
+                c.execute("UPDATE sensors SET " + ",".join(f"{k}=?" for k in f) + " WHERE id=?", (*f.values(), sid))
+            row = c.execute("SELECT * FROM sensors WHERE id=?", (sid,)).fetchone()
+        collector.version += 1
+        return sensor_view(row)
+
+    @app.post("/api/sensors/{sid}/rotate")
+    def sensor_rotate(sid: str, s=Depends(current_csrf)):
+        secret = secrets.token_urlsafe(24)
+        token, h = f"{sid}.{secret}", hashlib.sha256(secret.encode()).hexdigest()
+        with db.tx() as c:
+            if not c.execute("UPDATE sensors SET token_hash=? WHERE id=?", (h, sid)).rowcount:
+                raise HTTPException(404, "Unknown sensor")
+            row = c.execute("SELECT * FROM sensors WHERE id=?", (sid,)).fetchone()
+        return {**sensor_view(row), "token": token}
+
+    @app.delete("/api/sensors/{sid}")
+    def sensor_delete(sid: str, s=Depends(current_csrf)):
+        with db.tx() as c:
+            if not c.execute("DELETE FROM sensors WHERE id=?", (sid,)).rowcount:
+                raise HTTPException(404, "Unknown sensor")
+        return {"ok": True}
+
+    @app.post("/api/sensors/ingest")
+    async def sensor_ingest(request: Request):
+        """Called by a sensor agent: Authorization: Bearer <id>.<secret>, JSON {"version": "...", "events": [...]}.
+        No cookie or CSRF token (the bearer token is the credential). An empty events list is a heartbeat."""
+        ipk = "sensor:" + (request.client.host if request.client else "?")
+        if throttle.blocked(ipk):
+            raise HTTPException(429, "Too many failed attempts. Try again later.")
+        h = request.headers.get("authorization", "")
+        sid, _, secret = (h[7:].strip() if h[:7].lower() == "bearer " else "").partition(".")
+        row = None
+        if len(sid) == 8 and secret:
+            with db.conn() as c:
+                row = c.execute("SELECT * FROM sensors WHERE id=?", (sid,)).fetchone()
+        if not row or not hmac.compare_digest(hashlib.sha256(secret.encode()).hexdigest(), row["token_hash"]):
+            throttle.fail(ipk)
+            raise HTTPException(401, "Invalid sensor token")
+        if not row["enabled"]:
+            raise HTTPException(403, "This sensor is disabled")
+        src = source_rows().get("remote_sensors")
+        if not src or not src["enabled"]:
+            raise HTTPException(409, "The Remote sensors source is disabled (Sources page)")
+        t = time.time()
+        calls = [x for x in sensor_calls.get(sid, []) if t - x < 60]
+        if len(calls) >= SENSOR_CALLS_PER_MIN:
+            raise HTTPException(429, "Too many requests from this sensor")
+        calls.append(t)
+        sensor_calls[sid] = calls
+        try:
+            if int(request.headers.get("content-length") or 0) > SENSOR_BODY_MAX:
+                raise HTTPException(413, "Batch too large")
+            raw = await request.body()
+            if len(raw) > SENSOR_BODY_MAX:
+                raise HTTPException(413, "Batch too large")
+            data = json.loads(raw or b"{}")
+        except ValueError:
+            raise HTTPException(400, "Body must be JSON")
+        if not isinstance(data, dict):
+            raise HTTPException(400, "Body must be a JSON object")
+        recs, rejected = SENSOR.parse_remote_batch(data.get("events", []), now())
+        res = await asyncio.to_thread(collector.ingest_remote, sid, recs)
+        ver = data.get("version")
+        ver = ver[:20] if isinstance(ver, str) and ver.isprintable() else None
+        with db.conn() as c:
+            c.execute("UPDATE sensors SET last_seen=?, last_ip=?, last_version=COALESCE(?,last_version), "
+                      "events_total=events_total+? WHERE id=?",
+                      (now(), request.client.host if request.client else None, ver, len(recs), sid))
+        return {"ok": True, "accepted": len(recs), "rejected": rejected, "new_events": res["new_events"]}
 
     @app.get("/api/locate-me")
     def locate_me(request: Request, s=Depends(current)):

@@ -35,6 +35,11 @@ HTTPS is optional (`sudo gti https enable`): Caddy terminates TLS with a locally
 throw-away user, and the dashboard then listens on 127.0.0.1 only. The CA's private key is stored in
 `/var/lib/global-threat-intel-https` (root-only); treat it like any other secret. It is not used for anything else.
 
+Remote sensors authenticate with a per-sensor bearer token (random, 192 bits; only its SHA-256 is stored, shown once).
+The ingest endpoint takes no cookies, accepts at most 500 events / 1 MB per request and 120 requests per minute per
+sensor, re-validates every field (global IPs only, fixed categories), and locks an address for 5 minutes after 5
+bad tokens. A sensor can only add observations; it cannot read anything from the dashboard.
+
 Not provided: publicly trusted certificates, multi-user roles (single administrator), 2FA.
 
 ## Automatic updates

@@ -143,6 +143,8 @@
     S.homeLayer = L.layerGroup().addTo(S.map);
     S.sensorLayer = L.layerGroup().addTo(S.map);
     S.sensors = new Map();
+    S.mySensors = new Map();                    // your remote sensors: id -> {name, lat, lon}
+    S.mySensorLayer = L.layerGroup().addTo(S.map);
     S.show = { ip: true, greynoise_map: true, checkpoint_map: true, radware_map: true };
     S.arcTotals = {};
     S.anim = 0;
@@ -309,8 +311,10 @@
     const pulse = L.marker([ev.lat, ev.lon], { interactive: false, keyboard: false,
       icon: L.divIcon({ className: "pulse", html: "", iconSize: [22, 22] }) }).addTo(S.fx);
     const pe = pulse.getElement(); if (pe) pe.style.setProperty("--c", color);
-    if (ev.observation_type === "direct_observation" && S.home) {
-      const line = L.polyline(arcPoints([ev.lat, ev.lon], [S.home.lat, S.home.lon]),
+    const mine = ev.sensor_id ? S.mySensors.get(ev.sensor_id) : null;
+    const dest = ev.sensor_id ? (mine && mine.lat != null ? mine : null) : S.home;
+    if (ev.observation_type === "direct_observation" && dest) {
+      const line = L.polyline(arcPoints([ev.lat, ev.lon], [dest.lat, dest.lon]),
         { renderer: S.svg, color, weight: 2, opacity: 0.95, interactive: false, className: "arc" }).addTo(S.fx);
       const p = line.getElement();
       if (p && p.getTotalLength) { const len = p.getTotalLength(); p.style.strokeDasharray = len; p.style.strokeDashoffset = len;
@@ -782,11 +786,12 @@
   function feedEmpty(text) { $("feed-body").replaceChildren(el("tr", {}, el("td", { colspan: "6", class: "muted" }, text))); }
   const ATTACK_ROWS = 5000;   // the whole last hour in normal conditions (the API returns at most 5,000)
   // attacks view: the threat-map sources (no IPs published) plus this machine's own sensor (real attacker IPs)
-  const inAttacks = (id) => !!ARC_SRC[id] || id === "local_sensor";
+  const OBS_SRC = ["local_sensor", "remote_sensors"];     // sources that observe attacks themselves (real attacker IPs)
+  const inAttacks = (id) => !!ARC_SRC[id] || OBS_SRC.includes(id);
   function observedAttackRow(ev, fresh) {
     const tr = el("tr", { class: "click" + (fresh ? " new" : "") },
       el("td", {}, new Date(ev.ts * 1000).toLocaleTimeString()),
-      el("td", {}, el("span", { class: "mono ip-link" }, ev.ip), (ev.country ? " (" + ev.country + ")" : "") + " \u2192 this machine"),
+      el("td", {}, el("span", { class: "mono ip-link" }, ev.ip), (ev.country ? " (" + ev.country + ")" : "") + " \u2192 " + (ev.sensor_id && S.mySensors.get(ev.sensor_id) ? S.mySensors.get(ev.sensor_id).name : ev.sensor_id ? "a sensor" : "this machine")),
       el("td", {}, el("i", { class: "dot", style: "background:" + (COLOR[ev.category] || "#8b949e") }), " ", CAT[ev.category] || ev.category),
       el("td", {}, el("span", { class: "badge b-obs" }, "Observed here"), ev.doing || ""),
       el("td", {}, "1"), el("td", {}, srcName(ev.source)));
@@ -818,11 +823,12 @@
         banner(d.unhealthy_sources);
       } else {
         const since = Date.now() / 1000 - 3600;
-        const wantArcs = !src || !!ARC_SRC[src], wantLocal = !src || src === "local_sensor";
+        const wantArcs = !src || !!ARC_SRC[src], obsSrc = !src ? OBS_SRC : OBS_SRC.includes(src) ? [src] : [];
         const p = new URLSearchParams({ minutes: "60", limit: "5000" }); if (src && ARC_SRC[src]) p.set("source", src);
-        const [d, obs] = await Promise.all([
+        const [d, ...obsRes] = await Promise.all([
           wantArcs ? api("/api/flows?" + p) : Promise.resolve({ flows: [] }),
-          wantLocal ? api("/api/events?source=local_sensor&limit=500").catch(() => ({ events: [] })) : Promise.resolve({ events: [] })]);
+          ...obsSrc.map((o) => api("/api/events?source=" + o + "&limit=500").catch(() => ({ events: [] })))]);
+        const obs = { events: obsRes.flatMap((r) => r.events) };
         if (feedKind() !== kind) return;
         // interleave sources, newest first within each: Radware's per-minute batches would otherwise
         // fill the whole list and hide the other sources. Observed attacks (with IPs) count as one source.
@@ -903,7 +909,7 @@
       const ev = msg.event;
       if (S.view === "feed" && !S.paused && (!$("f-source").value || $("f-source").value === ev.source)) {
         if (feedKind() === "ips") feedPush(feedRow(ev, true));
-        else if (ev.source === "local_sensor") feedPush(observedAttackRow(ev, true));
+        else if (OBS_SRC.includes(ev.source)) feedPush(observedAttackRow(ev, true));
       }
       animate(ev);   // live events always animate, also during replay
       if (S.view === "map") { clearTimeout(S.mapTimer); S.mapTimer = setTimeout(loadMap, 5000); } // coalesce bursts
@@ -1113,13 +1119,125 @@
   for (const ev of ["dragenter", "dragover"]) $("u-drop").addEventListener(ev, (e) => { e.preventDefault(); $("u-drop").classList.add("over"); });
   for (const ev of ["dragleave", "drop"]) $("u-drop").addEventListener(ev, () => $("u-drop").classList.remove("over"));
   $("u-drop").addEventListener("drop", (e) => { e.preventDefault(); if (e.dataTransfer && e.dataTransfer.files.length) uploadUpdate(e.dataTransfer.files); });
-  $("upd-note").addEventListener("click", () => show("settings"));
+  $("upd-note").addEventListener("click", () => { S.stab = "updates"; show("settings"); });
+
+  // ---- settings sub-tabs ----
+  function showSettingsTab(t) {
+    S.stab = t;
+    for (const b of $("s-tabs").children) { const on = b.dataset.stab === t; b.classList.toggle("active", on); b.setAttribute("aria-selected", on); }
+    for (const e of document.querySelectorAll("#view-settings [data-stab]")) {
+      if (e.parentElement === $("s-tabs")) continue;
+      e.classList.toggle("hidden", !e.dataset.stab.split(" ").includes(t));
+    }
+    if (t === "sensors") loadSensors();
+    if (t === "updates") { loadUpdate(); if ($("u-logbox").open) loadUpdateLog(); }
+    try { sessionStorage.setItem("gti.stab", t); } catch (_) {}
+  }
+  $("s-tabs").addEventListener("click", (e) => { const b = e.target.closest("button[data-stab]"); if (b) showSettingsTab(b.dataset.stab); });
+
+  // ---- remote sensors ----
+  const fmtAgo = (t) => (t ? ago(t) : "never");
+  async function loadSensors() {
+    try {
+      const d = await api("/api/sensors");
+      S.mySensors = new Map(d.sensors.map((s) => [s.id, s]));
+      S.sensorLimit = d.limit;
+      drawMySensors();
+      renderSensors(d);
+    } catch (e) { const m = $("sn-msg"); if (m) { m.textContent = e.message; m.className = "small err"; } }
+  }
+  function drawMySensors() {
+    S.mySensorLayer.clearLayers();
+    for (const s of S.mySensors.values()) {
+      if (s.lat == null || !s.enabled) continue;
+      L.circleMarker([s.lat, s.lon], { radius: 6, color: "#58a6ff", weight: 2, fillColor: "#0d1117", fillOpacity: 1 })
+        .bindTooltip(s.name + " (sensor)", { permanent: false }).addTo(S.mySensorLayer);
+    }
+  }
+  function renderSensors(d) {
+    const body = $("sn-body"); body.replaceChildren();
+    $("sn-empty").classList.toggle("hidden", d.sensors.length > 0);
+    $("sn-tbl").classList.toggle("hidden", d.sensors.length === 0);
+    const names = { online: "Online", offline: "Offline", never: "Never connected", disabled: "Disabled" };
+    for (const s of d.sensors) {
+      const act = (label, fn, cls) => { const b = el("button", { type: "button", class: "ghost " + (cls || "") }, label); b.addEventListener("click", fn); return b; };
+      body.append(el("tr", {},
+        el("td", {}, s.name), el("td", {}, el("span", { class: "sn-st " + s.status }), names[s.status] || s.status),
+        el("td", { title: s.last_ip ? "from " + s.last_ip + (s.last_version ? ", agent " + s.last_version : "") : "" }, fmtAgo(s.last_seen)),
+        el("td", {}, String(s.events_total)), el("td", {}, s.lat == null ? "not set" : s.lat + ", " + s.lon),
+        el("td", { class: "sn-acts" },
+          act(s.enabled ? "Disable" : "Enable", () => patchSensor(s.id, { enabled: !s.enabled })),
+          act("Edit", () => editSensor(s)),
+          act("New token", () => rotateSensor(s)),
+          act("Delete", () => deleteSensor(s)))));
+    }
+    if (d.sensors.length >= d.limit) $("sn-msg").textContent = "Limit of " + d.limit + " sensors reached.";
+    if (!d.source_enabled) { $("sn-msg").textContent = "The Remote sensors source is disabled on the Sources page: sensors cannot deliver data until it is enabled."; $("sn-msg").className = "small err"; }
+  }
+  async function patchSensor(id, body) {
+    const m = $("sn-msg"); m.className = "small"; m.textContent = "";
+    try { await api("/api/sensors/" + id, { method: "PUT", body }); await loadSensors(); }
+    catch (e) { m.textContent = e.message; m.className = "small err"; }
+  }
+  function editSensor(s) {
+    const name = prompt("Sensor name:", s.name); if (name === null) return;
+    const loc = prompt("Location as \"latitude, longitude\" (leave empty for none):", s.lat == null ? "" : s.lat + ", " + s.lon); if (loc === null) return;
+    const body = { name };
+    if (loc.trim() === "") { body.lat = null; body.lon = null; }
+    else {
+      const p = loc.split(/[,\s]+/).filter(Boolean).map(Number);
+      if (p.length !== 2 || p.some(Number.isNaN)) { $("sn-msg").textContent = "Location must be two numbers: latitude, longitude."; $("sn-msg").className = "small err"; return; }
+      body.lat = p[0]; body.lon = p[1];
+    }
+    patchSensor(s.id, body);
+  }
+  function showNewToken(s, verb) {
+    const origin = location.origin;
+    $("sn-new-title").textContent = verb + ": " + s.name;
+    $("sn-token").value = s.token;
+    $("sn-cmd").textContent = "curl -fsSO " + origin + "/gti-sensor-agent.py\npython3 gti-sensor-agent.py --url " + origin + " --token " + s.token;
+    $("sn-hint").textContent = origin.startsWith("https:")
+      ? "If the dashboard uses its self-signed certificate, add --insecure on a trusted LAN, or --cafile <ca.crt> (from \"sudo gti https cert\") and download the script with curl -k. Run it under systemd or tmux so it keeps running (see docs/INSTALL.md)."
+      : "This dashboard address is plain HTTP, so the token travels unencrypted. Fine on a trusted LAN; enable HTTPS (sudo gti https enable) otherwise. Run the agent under systemd or tmux so it keeps running (see docs/INSTALL.md).";
+    $("sn-new").classList.remove("hidden"); $("sn-token").select();
+  }
+  async function rotateSensor(s) {
+    if (!confirm("Create a new token for \"" + s.name + "\"? The old token stops working immediately.")) return;
+    const m = $("sn-msg"); m.className = "small"; m.textContent = "";
+    try { const r = await api("/api/sensors/" + s.id + "/rotate", { method: "POST", body: {} }); showNewToken(r, "New token"); await loadSensors(); }
+    catch (e) { m.textContent = e.message; m.className = "small err"; }
+  }
+  async function deleteSensor(s) {
+    if (!confirm("Delete sensor \"" + s.name + "\"? Its token stops working. Events it already sent stay in the history.")) return;
+    const m = $("sn-msg"); m.className = "small"; m.textContent = "";
+    try { await api("/api/sensors/" + s.id, { method: "DELETE" }); $("sn-new").classList.add("hidden"); await loadSensors(); }
+    catch (e) { m.textContent = e.message; m.className = "small err"; }
+  }
+  $("sn-form").addEventListener("submit", async (e) => {
+    e.preventDefault(); const m = $("sn-msg"); m.className = "small"; m.textContent = "";
+    try {
+      const lat = $("sn-lat").value.trim(), lon = $("sn-lon").value.trim();
+      if ((lat === "") !== (lon === "")) throw new Error("Enter both latitude and longitude, or leave both empty.");
+      const body = { name: $("sn-name").value.trim() };
+      if (lat !== "") { body.lat = parseFloat(lat); body.lon = parseFloat(lon); }
+      const r = await api("/api/sensors", { method: "POST", body });
+      $("sn-name").value = ""; $("sn-lat").value = ""; $("sn-lon").value = "";
+      showNewToken(r, "Sensor added"); await loadSensors();
+    } catch (err) { m.textContent = err.message; m.className = "small err"; }
+  });
+  $("sn-copy").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText($("sn-cmd").textContent); $("sn-msg").textContent = "Command copied."; }
+    catch (_) { $("sn-msg").textContent = "Select the command above and copy it."; }
+  });
+  $("sn-done").addEventListener("click", () => { $("sn-new").classList.add("hidden"); $("sn-token").value = ""; $("sn-cmd").textContent = ""; });
 
   async function loadSettings() {
+    let t = S.stab || "general";
+    try { t = S.stab || sessionStorage.getItem("gti.stab") || "general"; } catch (_) {}
+    showSettingsTab(["general", "sensors", "lookups", "updates", "account"].includes(t) ? t : "general");
     try {
       const s = await api("/api/settings"); S.settings = s;
       $("s-au").value = String(s.auto_update);
-      loadUpdate(); if ($("u-logbox").open) loadUpdateLog();
       for (const [id, k] of [["s-ret", "retention_days"], ["s-pts", "map_max_points"], ["s-min", "min_score_default"]]) {
         $(id).value = s[k]; $(id).min = s.limits[k].min; $(id).max = s.limits[k].max;
       }
@@ -1181,6 +1299,7 @@
     $("auth").classList.add("hidden"); $("main").classList.remove("hidden");
     if (!S.map) initMap();
     try { await refreshSourceList(); } catch (_) {}
+    try { await loadSensors(); } catch (_) {}
     try { const s = await api("/api/settings"); $("m-min").value = s.min_score_default; setHome(s.home); } catch (_) {}
     connectWS();
     show(firstRun ? "sources" : "map");
