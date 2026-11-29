@@ -1,4 +1,4 @@
-# Test report: Global Threat Intelligence Platform 1.5.1
+# Test report: Global Threat Intelligence Platform 1.7.1
 
 Date: 2026-11-18. Tested application version: **1.2.0** (release archives in `dist/`, checksums in `dist/SHA256SUMS`).
 1.1.0 added the Check Point and Radware arc sources; 1.2.0 adds the "What this IP is doing" panel, host details (reverse DNS, network blocks, neighbours), blocklist.de
@@ -39,7 +39,7 @@ fresh), and there is no real network interface or router in front of it.
 What *was* verified for ARM64: `pip download --only-binary --platform manylinux2014_aarch64` resolved every dependency for
 CPython 3.11, 3.12, 3.13 and (since 1.2.1) 3.14 (no source builds needed), and those wheels are bundled in the offline package.
 
-## Automated tests: 98 passed, 0 failed (1.5.1)
+## Automated tests: 124 passed, 0 failed (1.7.1)
 
 Run on Windows/Python 3.13 and on Ubuntu 26.04/Python 3.14 (1.2.1); 1.2.0 also on Ubuntu 24.04/Python 3.12.
 
@@ -111,6 +111,39 @@ no third-party URLs, vendored-file integrity. `shellcheck -S warning` is clean o
     replay). They now load at start and refresh every minute.
 21. Replay was on by default and labelled "last 24h", but replayed arcs only covered the last hour and looped. Live
     is now the default; replay is labelled as a loop of recorded data with its real time ranges.
+
+## 1.7.1: security fixes, HTTPS (1.6.0), remote sensors (1.7.0)
+
+1.6.0 and 1.7.0 were merged to `main` but never released. Testing them before release found one bug:
+
+**Bug: HTTPS never started.** Caddy runs as a systemd `DynamicUser`, and `/etc/global-threat-intel` is `0750 root:gti`,
+so it failed with `open /etc/global-threat-intel/Caddyfile: permission denied`. Both `gti https enable` and
+`install.sh --https` then fell back to plain HTTP (safely, as designed). **Fix:** systemd hands the Caddyfile to the
+service with `LoadCredential`. A packaging test checks that the unit never reads the config directory directly.
+
+End to end on Ubuntu 26.04.1 (uutils `df`, Python 3.14.4), 2026-11-29:
+
+| Test | Result |
+|---|---|
+| Install the published v1.5.1 from GitHub, create an account, change a setting, collect 1,505 events | **Pass** |
+| Update to 1.7.1 **through the dashboard** (upload package + `.sha256`, Update now) | **Pass**: checksum verified, schema 5 -> 6 |
+| After the update: events (1,505), account, settings, timer and path units | **Pass**: all kept |
+| **Check again** on 1.7.1 while GitHub's latest is 1.5.1 | **Pass**: "up to date" (does not offer a downgrade) |
+| Remote sensor: add, token shown once, secret not in the list | **Pass** |
+| Agent downloaded from `/gti-sensor-agent.py`, follows a Cowrie log, pushes | **Pass**: public IP stored with `sensor_id`, private 10.x dropped, status online |
+| Wrong token / deleted sensor's token | **Pass**: 401 |
+| `gti https enable --port 8443` | **Pass** (after the fix) |
+| Plain HTTP on the LAN address after enabling HTTPS | **Pass**: closed, 8080 bound to 127.0.0.1 |
+| HTTPS on the LAN address, certificate verified with `gti https cert`'s CA (no `-k`) | **Pass** |
+| Sign-in and WebSocket (`wss`) over HTTPS | **Pass** |
+| Caddy restart, and restart of both services | **Pass** |
+| Later update (`gti update`, test build 1.7.9) with HTTPS on | **Pass**: HTTPS stays on, 8080 stays local-only |
+| `gti https disable` | **Pass**: plain HTTP on the LAN again, Caddy stopped |
+| Offline package, outbound network blocked with nftables | **Pass**: native wheels for 3.14, bundled GeoIP, schema v6 |
+| Fresh `install.sh --yes --https --https-port 8443` | **Pass** |
+
+Not tested: the security fixes beyond their 15 unit tests, the sensor agent's journal (SSH/UFW) reader on a real
+attacked machine, and Raspberry Pi / ARM64 hardware.
 
 ## 1.5.1: "Check again" did nothing right after an update (bug reported by the owner)
 
