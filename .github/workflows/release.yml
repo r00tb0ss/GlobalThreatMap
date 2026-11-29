@@ -1,0 +1,79 @@
+# Builds and publishes a release when a version tag is pushed:
+#   git tag -a v1.7.1 -m v1.7.1 && git push origin v1.7.1
+# The tag must match the VERSION file. Release notes come from docs/release-notes/<tag>.md when it exists,
+# otherwise GitHub generates them. Assets (same names the in-app updater expects):
+#   global-threat-intel-<v>.tar.gz(.sha256), global-threat-intel-<v>-offline.tar.gz(.sha256), SHA256SUMS
+name: Release
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write      # create the release and upload its assets
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tag must match VERSION
+        run: |
+          ver="$(tr -d ' \r\n' < VERSION)"
+          if [ "${GITHUB_REF_NAME}" != "v${ver}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match VERSION (v${ver}). Bump VERSION, commit, and tag again."
+            exit 1
+          fi
+          grep -q "__version__ = \"${ver}\"" backend/gti/__init__.py || { echo "::error::backend/gti/__init__.py version differs from VERSION"; exit 1; }
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run the test suite
+        run: |
+          python -m pip install --require-hashes --only-binary=:all: -r requirements/requirements.lock
+          python -m pip install pytest httpx
+          cd backend && python -m pytest -q
+
+      - name: Download GeoIP databases for the offline bundle
+        run: |
+          mkdir -p geoip
+          for kind in city asn; do
+            ok=0
+            for m in "$(date -u +%Y-%m)" "$(date -u -d 'last month' +%Y-%m)"; do
+              f="dbip-${kind}-lite-${m}.mmdb.gz"
+              if curl -fsSL --retry 3 --proto =https -o "geoip/$f" "https://download.db-ip.com/free/$f"; then ok=1; break; fi
+            done
+            [ "$ok" = 1 ] || echo "::warning::Could not download the DB-IP ${kind} database; the offline bundle will download it at install"
+          done
+          ls -l geoip
+
+      - name: Build packages
+        run: scripts/build-release.sh
+
+      - name: Verify the packages
+        run: |
+          cd dist
+          sha256sum -c SHA256SUMS
+          ver="$(tr -d ' \r\n' < ../VERSION)"
+          for f in "global-threat-intel-${ver}.tar.gz" "global-threat-intel-${ver}-offline.tar.gz"; do
+            tar -tzf "$f" | grep -q "global-threat-intel-${ver}/VERSION"
+            tar -tzf "$f" | grep -q "frontend/gti-sensor-agent.py"
+            sha256sum -c "$f.sha256"
+          done
+          ls -l
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="docs/release-notes/${GITHUB_REF_NAME}.md"
+          if [ -f "$notes" ]; then n=(--notes-file "$notes"); else n=(--generate-notes); fi
+          gh release create "${GITHUB_REF_NAME}" dist/*.tar.gz dist/*.tar.gz.sha256 dist/SHA256SUMS \
+            --title "Global Threat Intelligence Map ${GITHUB_REF_NAME}" "${n[@]}" --verify-tag
