@@ -31,7 +31,11 @@
 - **Backups** are root-only (0600) and include `gti.env` and the database (which contains API keys and
   password hashes). Treat backup files as secrets.
 
-Not provided: built-in TLS (use a reverse proxy or VPN), multi-user roles (single administrator), 2FA.
+HTTPS is optional (`sudo gti https enable`): Caddy terminates TLS with a locally generated CA, runs as a sandboxed
+throw-away user, and the dashboard then listens on 127.0.0.1 only. The CA's private key is stored in
+`/var/lib/global-threat-intel-https` (root-only); treat it like any other secret. It is not used for anything else.
+
+Not provided: publicly trusted certificates, multi-user roles (single administrator), 2FA.
 
 ## Automatic updates
 

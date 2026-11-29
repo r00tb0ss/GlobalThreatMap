@@ -22,6 +22,11 @@ done
 port="$(conf_get GTI_PORT 8080)"
 if out="$(curl -fsS --max-time 5 "http://127.0.0.1:${port}/api/health" 2>&1)"; then ok "dashboard responds on port $port: $out"
 else bad "dashboard not responding on port $port"; fi
+if https_enabled; then
+  hp="$(conf_get GTI_HTTPS_PORT 443)"
+  systemctl is-active --quiet "$HTTPS_SERVICE" && ok "HTTPS service running" || bad "HTTPS service not running (journalctl -u $HTTPS_SERVICE)"
+  https_check "$hp" 1 && ok "dashboard answers over HTTPS on port $hp" || bad "dashboard not answering over HTTPS on port $hp"
+fi
 if db="$(admin health-db --human "${FULL[@]}" 2>&1)"; then echo "$db"
 else bad "database check failed: $db"; fi
 ls "$GEOIP_DIR"/dbip-city-lite*.mmdb >/dev/null 2>&1 && ok "GeoIP database present" || note "GeoIP database missing (sudo gti update-geoip)"

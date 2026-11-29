@@ -82,6 +82,7 @@ application files (configuration and data are kept).
 
 | Port | What | Bound to |
 |---|---|---|
+| 443/tcp (only with HTTPS enabled) | HTTPS front end (Caddy), forwards to the dashboard | 0.0.0.0 (LAN) |
 | 8080/tcp (configurable) | Dashboard, REST API and WebSocket (`/ws`), one port | 0.0.0.0 (LAN) or 127.0.0.1 with `--local-only` |
 
 There is **no database or cache server**: no PostgreSQL port, no Redis port. Data lives in SQLite under
@@ -102,7 +103,39 @@ sudo ufw allow from 192.168.0.0/16 to any port 8080 proto tcp
 ```
 
 Do not forward the port on your router. For access from outside your network use a VPN (WireGuard/Tailscale),
-or put an HTTPS reverse proxy in front and set `GTI_COOKIE_SECURE=1`.
+or enable the built-in HTTPS below.
+
+## HTTPS (optional)
+
+By default the dashboard speaks plain HTTP on your LAN. To encrypt it, answer `y` when the installer asks
+"Enable HTTPS?", or use `sudo ./install.sh --https` (`--https-port N`, default 443). On an existing install:
+
+```bash
+sudo gti https enable        # installs Caddy from the OS repositories, creates a local CA and certificate
+sudo gti https status        # on/off, port, URLs
+sudo gti https disable       # back to plain HTTP on the dashboard port
+sudo gti https refresh       # regenerate the certificate's names after a LAN IP change
+sudo gti https cert          # write the CA certificate to /root/global-threat-intel-ca.crt
+```
+
+What changes when HTTPS is on:
+
+- The dashboard moves to `https://<ip>` (or `https://<ip>:<port>` if not 443). Update bookmarks and firewall rules.
+- The dashboard's own port (8080) listens on `127.0.0.1` only and is no longer reachable from the LAN. Anything that
+  called `http://<ip>:8080` directly must use the HTTPS URL.
+- `GTI_COOKIE_SECURE` is set to 1 automatically.
+- Nothing is changed if enabling fails: the installer/command checks that TLS works before closing the HTTP port
+  and otherwise leaves plain HTTP running.
+
+**Browser warning.** The certificate is signed by a CA created on this machine, so browsers warn on first visit.
+Either click through once, or trust the CA on each device: run `sudo gti https cert`, copy the file to the device
+and import it as a trusted root (Windows: certmgr; macOS: Keychain Access, "Always Trust"; Firefox: Settings,
+Certificates, Authorities; Linux: `update-ca-certificates`). Compare the SHA-256 fingerprint it prints.
+Public CAs (Let's Encrypt) do not issue certificates for private IP addresses, which is why a local CA is used.
+
+To reach the dashboard by a name (e.g. `threats.lan`), add it to `GTI_HTTPS_NAMES` in
+`/etc/global-threat-intel/gti.env` and run `sudo gti https refresh`. Offline installs need the `caddy` package
+installed beforehand.
 
 ## Raspberry Pi notes
 

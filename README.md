@@ -137,6 +137,7 @@ Installer options:
 |---|---|
 | `--port N` | Dashboard port (default 8080) |
 | `--local-only` | Listen on 127.0.0.1 only (no LAN access) |
+| `--https` / `--https-port N` | Serve over HTTPS with a self-signed certificate (Caddy); asked interactively if omitted |
 | `--offline` | Install only from files in the package (use the `-offline` release archive) |
 | `--yes` | Non-interactive |
 | `--repair` | Reinstall the application files of an existing install (config and data are kept) |
@@ -198,8 +199,8 @@ archives yourself on Linux: `scripts/build-release.sh`. They are written to `dis
   syscall filter.
 - **Strict content security policy:** the browser makes no third-party requests, and the map and libraries are
   bundled.
-- **Network exposure:** the installer does not open firewall ports. Allow your LAN only, and use a VPN or an HTTPS
-  reverse proxy for remote access. Don't forward the port on your router.
+- **Network exposure:** the installer does not open firewall ports. Allow your LAN only, and use a VPN for remote access.
+  HTTPS is optional and built in: `sudo gti https enable` (self-signed; see [docs/INSTALL.md](docs/INSTALL.md)). Don't forward the port on your router.
 
 Details: [docs/SECURITY.md](docs/SECURITY.md).
 

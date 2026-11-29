@@ -26,6 +26,7 @@ case "$cmd" in
                    "$APP/venv/bin/python" -I -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from gti.admin import main; main(sys.argv[1:])' \
                    "$APP/backend" reset-password "$1" ;;
   logs)          exec journalctl -u global-threat-intel.service -n "${1:-100}" --no-pager ;;
+  https)         need_root; exec "$APP/scripts/https.sh" "$@" ;;
   version)       cat "$APP/VERSION" ;;
   help|-h|--help|*)
     cat <<'EOF'
@@ -39,6 +40,7 @@ usage: sudo gti <command>
   update-geoip           refresh the DB-IP GeoIP/ASN databases
   setup-token            show the one-time token for creating the administrator
   reset-password <user>  set a new password from the console
+  https <enable|disable|status|cert|refresh>   optional HTTPS (self-signed) in front of the dashboard
   logs [N]               last N log lines
   uninstall [--complete] remove the application (data kept unless --complete)
   version                installed version

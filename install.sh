@@ -1,21 +1,24 @@
 #!/usr/bin/env bash
 # Global Threat Intelligence Platform - installer
-#   sudo ./install.sh [--port N] [--local-only] [--offline] [--force] [--yes] [--repair]
+#   sudo ./install.sh [--port N] [--local-only] [--https [--https-port N]] [--offline] [--force] [--yes] [--repair]
 # Supported: Ubuntu Server 24.04+ (x86-64, ARM64), Raspberry Pi OS 64-bit (bookworm+) on Pi 4 / Pi 5.
 set -Eeuo pipefail
 PKG_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib.sh
 . "$PKG_DIR/scripts/lib.sh"
 
-PORT=8080; HOST=0.0.0.0; OFFLINE=0; FORCE=0; REPAIR=0
+PORT=8080; HOST=0.0.0.0; OFFLINE=0; FORCE=0; REPAIR=0; YES=0; WANT_HTTPS=ask; HTTPS_PORT=443
 usage() { sed -n '2,4p' "$0" | sed 's/^# \{0,1\}//'; cat <<EOF
 
 Options:
   --port N        dashboard port (default 8080)
   --local-only    bind to 127.0.0.1 only (no LAN access)
+  --https         serve the dashboard over HTTPS (self-signed certificate via Caddy); plain HTTP is closed to the LAN
+  --https-port N  HTTPS port (default 443)
+  --no-https      keep plain HTTP and do not ask
   --offline       install only from files in this package (no internet needed)
   --force         continue on untested OS / low memory
-  --yes           do not ask questions (non-interactive)
+  --yes           do not ask questions (non-interactive; HTTPS stays off unless --https is given)
   --repair        reinstall the application files of an existing install of the same version
 EOF
 }
@@ -25,13 +28,18 @@ while (($#)); do
     --local-only) HOST=127.0.0.1 ;;
     --offline) OFFLINE=1 ;;
     --force) FORCE=1 ;;
-    --yes|-y) ;;   # accepted for scripting; the installer never prompts
+    --yes|-y) YES=1 ;;
+    --https) WANT_HTTPS=1 ;;
+    --no-https) WANT_HTTPS=0 ;;
+    --https-port) HTTPS_PORT="${2:?}"; WANT_HTTPS=1; shift ;;
     --repair) REPAIR=1 ;;
     -h|--help) usage; exit 0 ;;
     *) usage; die "Unknown option: $1" ;;
   esac; shift
 done
 [[ "$PORT" =~ ^[0-9]+$ ]] && ((PORT >= 1024 && PORT <= 65535)) || die "--port must be 1024-65535 (unprivileged)."
+[[ "$HTTPS_PORT" =~ ^[0-9]+$ ]] && ((HTTPS_PORT >= 1 && HTTPS_PORT <= 65535 && HTTPS_PORT != PORT)) || die "--https-port must be 1-65535 and different from --port."
+[[ "$WANT_HTTPS" == 1 && "$HOST" == 127.0.0.1 ]] && die "--https is for LAN access and cannot be combined with --local-only."
 [[ -d "$PKG_DIR/wheels" ]] && OFFLINE_CAPABLE=1 || OFFLINE_CAPABLE=0
 
 require_root
@@ -61,7 +69,7 @@ on_error() {
   fi
   [[ -n "$CREATED_RELEASE" && "$(readlink -f "$CURRENT" 2>/dev/null)" != "$CREATED_RELEASE" ]] && rm -rf "$CREATED_RELEASE"
   rm -rf "$RELEASES"/.*.staging 2>/dev/null || true
-  ((CREATED_CONF)) && rm -f "$CONF_FILE" && rmdir "$CONF_DIR" 2>/dev/null
+  ((CREATED_CONF)) && rm -f "$CONF_FILE" "$CADDYFILE" && rmdir "$CONF_DIR" 2>/dev/null
   ((CREATED_DATA)) && rm -rf "$DATA_DIR"
   ((CREATED_USER)) && userdel "$SVC_USER" >>"$LOG_FILE" 2>&1
   ((FRESH)) && { rmdir "$RELEASES" "$PREFIX" 2>/dev/null || true; }
@@ -145,6 +153,24 @@ if [[ -L "$CURRENT" ]]; then
   fi
 fi
 
+# optional HTTPS: asked once on a fresh interactive install; never changes an existing install's setting
+if [[ ! -f "$CONF_FILE" && "$WANT_HTTPS" == ask ]]; then
+  if ((!YES)) && [[ -t 0 && "$HOST" != 127.0.0.1 ]]; then
+    printf '\nServe the dashboard over HTTPS? A self-signed certificate is created automatically; browsers will warn once\n'
+    printf 'until you trust it (see docs/INSTALL.md). Plain HTTP on the LAN is closed when HTTPS is on.\n'
+    read -r -p 'Enable HTTPS? [y/N] ' a || a=""
+    if [[ "$a" == [yY]* ]]; then WANT_HTTPS=1; else WANT_HTTPS=0; fi
+    echo
+  else WANT_HTTPS=0; fi
+fi
+[[ "$WANT_HTTPS" == ask ]] && WANT_HTTPS=0   # existing install: leave its HTTPS setting alone
+if [[ "$WANT_HTTPS" == 1 ]]; then
+  STEP_TOTAL=14
+  if ss -Hltn "( sport = :$HTTPS_PORT )" 2>/dev/null | grep -q . && ! systemctl is-active --quiet "$HTTPS_SERVICE" 2>/dev/null; then
+    die "HTTPS port $HTTPS_PORT is already in use. Choose another with --https-port N."
+  fi
+fi
+
 # 5 ---------------------------------------------------------------------------
 step "Installing system packages"
 pkgs=(python3 python3-venv ca-certificates curl gzip util-linux iproute2)
@@ -218,6 +244,7 @@ switch_current "$REL"
 run systemctl enable "$SERVICE" "${ACTIVATE_UNITS[@]}"
 run start_service restart || die "Service failed to start: see 'journalctl -u $SERVICE'."
 run systemctl start "${ACTIVATE_UNITS[@]}"
+if https_enabled; then run systemctl enable --now "$HTTPS_SERVICE" || warn "HTTPS service did not start (journalctl -u $HTTPS_SERVICE)"; fi   # reinstall over an HTTPS setup
 mm="$(systemctl show "$SERVICE" -p MemoryMax --value 2>/dev/null)"
 [[ "$mm" =~ ^[0-9]+$ ]] && mm="$((mm / 1048576))M"
 step_ok "enabled at boot, MemoryMax=${mm:-$MEMMAX}"
@@ -231,7 +258,14 @@ fi
 admin health-db >>"$LOG_FILE" 2>&1 || die "Database health check failed (see $LOG_FILE)."
 step_ok "http://127.0.0.1:$PORT/api/health ok"
 
-# 13 --------------------------------------------------------------------------
+HTTPS_ON=0
+if [[ "$WANT_HTTPS" == 1 ]]; then
+  step "Enabling HTTPS"
+  if enable_https "$HTTPS_PORT"; then HTTPS_ON=1; step_ok "Caddy on port $HTTPS_PORT, dashboard now local-only behind it"
+  else step_warn "HTTPS could not be enabled; the dashboard stays on plain HTTP. Retry later: sudo gti https enable"; fi
+elif https_enabled; then HTTPS_ON=1; HTTPS_PORT="$(conf_get GTI_HTTPS_PORT 443)"; fi   # --repair of an HTTPS install
+
+# last ------------------------------------------------------------------------
 step "Completing installation"
 # keep newest 2 releases
 trap - ERR; DIE_HOOK=""
@@ -241,7 +275,11 @@ step_ok
 
 printf '\n%sInstalled %s v%s%s\n\n' "$C_OK" "$APP_TITLE" "$VERSION" "$C_0"
 printf 'Open the dashboard:\n'
-if [[ "$HOST" == "127.0.0.1" ]]; then printf '  http://127.0.0.1:%s   (local only)\n' "$PORT"
+if ((HTTPS_ON)); then
+  for u in $(https_urls); do printf '  %s\n' "$u"; done
+  printf '\nYour browser will warn that the certificate is not trusted (it is signed by this machine'"'"'s own CA).\n'
+  printf 'Click through it once, or trust the CA on each device: sudo gti https cert   (see docs/INSTALL.md)\n'
+elif [[ "$HOST" == "127.0.0.1" ]]; then printf '  http://127.0.0.1:%s   (local only)\n' "$PORT"
 else
   printf '  http://127.0.0.1:%s   (on this machine)\n' "$PORT"
   for ip in $(lan_ips); do printf '  http://%s:%s   (from your LAN)\n' "$ip" "$PORT"; done
@@ -253,11 +291,11 @@ fi
 cat <<EOF
 
 Ports and services:
-  ${PORT}/tcp   dashboard + API + WebSocket (/ws), bound to ${HOST}
+$( ((HTTPS_ON)) && printf '  %s/tcp   HTTPS (Caddy) -> dashboard + API + WebSocket (/ws)\n  %s/tcp   dashboard itself, bound to 127.0.0.1 only (not reachable from the LAN)' "$HTTPS_PORT" "$PORT" || printf '  %s/tcp   dashboard + API + WebSocket (/ws), bound to %s' "$PORT" "$HOST")
   No database or cache server is installed: data lives in SQLite at ${DATA_DIR} (no network port).
   Outbound HTTPS (443) to the intelligence feeds and download.db-ip.com.
 
-Firewall: nothing was changed.$(command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q 'Status: active' && printf '\n  ufw is active. To allow your LAN: sudo ufw allow from 192.168.0.0/16 to any port %s proto tcp' "$PORT")
+Firewall: nothing was changed.$(command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q 'Status: active' && printf '\n  ufw is active. To allow your LAN: sudo ufw allow from 192.168.0.0/16 to any port %s proto tcp' "$( ((HTTPS_ON)) && echo "$HTTPS_PORT" || echo "$PORT")")
 
 Useful commands: sudo gti status | sudo gti health | sudo gti backup | sudo gti logs
 Install log: ${LOG_FILE}

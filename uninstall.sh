@@ -58,14 +58,14 @@ rm -f "$DATA_DIR/update-request"
 
 if ((COMPLETE)); then
   echo "Deleting data, configuration and logs..."
-  rm -rf "$DATA_DIR" "$CONF_DIR" "$LOG_DIR"
+  rm -rf "$DATA_DIR" "$CONF_DIR" "$LOG_DIR" "$HTTPS_STATE" "/var/lib/private/${APP_NAME}-https"
   if id "$SVC_USER" >/dev/null 2>&1; then userdel "$SVC_USER" 2>/dev/null || true; fi
   getent group "$SVC_USER" >/dev/null && groupdel "$SVC_USER" 2>/dev/null || true
 fi
 
 if ((RMPKG)) && ((${#added_pkgs[@]})); then
   # only packages this installer added, and never python3 itself (other software depends on it)
-  safe=(); for p in "${added_pkgs[@]}"; do [[ "$p" =~ ^(python3-venv|gzip)$ ]] && safe+=("$p"); done
+  safe=(); for p in "${added_pkgs[@]}"; do [[ "$p" =~ ^(python3-venv|gzip|caddy)$ ]] && safe+=("$p"); done
   if ((${#safe[@]})); then echo "Removing packages added by the installer: ${safe[*]}"; apt-get remove -y "${safe[@]}" >/dev/null || true; fi
 elif ((${#added_pkgs[@]})); then
   echo "Packages added by the installer were left installed: ${added_pkgs[*]} (use --remove-packages to remove python3-venv)."

@@ -122,7 +122,9 @@ Add `--remove-packages` to remove `python3-venv` if the installer added it. Noth
 | `GTI_MAX_EVENTS_PER_RUN` | by profile | live "new listing" events per fetch |
 | `GTI_RETENTION_DAYS` | 30 | default retention (also editable in Settings) |
 | `GTI_FLOW_RETENTION_DAYS` | 3 | GreyNoise arcs retention (high volume) |
-| `GTI_COOKIE_SECURE` | 0 | 1 behind HTTPS |
+| `GTI_COOKIE_SECURE` | 0 | 1 behind HTTPS (set automatically by `gti https enable`) |
+| `GTI_HTTPS` / `GTI_HTTPS_PORT` | 0 / 443 | built-in HTTPS on/off and port; manage with `sudo gti https ...` |
+| `GTI_HTTPS_NAMES` | empty | extra DNS names for the certificate (comma separated); then `sudo gti https refresh` |
 | `GTI_COLLECTORS` | 1 | 0 stops all collection |
 | `GTI_BACKUP_KEEP` | 7 | automatic backups kept |
 | `GTI_UPDATE_URL` | empty | release manifest URL for `gti update --check` |
