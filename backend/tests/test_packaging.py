@@ -57,3 +57,12 @@ def test_https_unit_does_not_read_the_closed_config_dir():
     exec_lines = [l for l in unit.splitlines() if l.startswith("Exec")]
     assert exec_lines and all("/etc/global-threat-intel" not in l for l in exec_lines)
     assert any("${CREDENTIALS_DIRECTORY}/Caddyfile" in l for l in exec_lines)
+
+
+def test_update_refreshes_https_only_after_the_dashboard_is_healthy():
+    # 1.7.2 regression: refresh_https_config checks /api/health through Caddy, but update.sh ran it while the
+    # dashboard was stopped, so the check always failed and every update kept the old Caddyfile.
+    src = open(os.path.join(ROOT, "update.sh"), encoding="utf-8").read()
+    refresh = src.index("refresh_https_config")
+    assert src.index('wait_healthy "$PORT"') < refresh
+    assert src.index("run start_service start") < refresh
