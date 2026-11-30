@@ -46,3 +46,14 @@ def test_scripts_use_portable_df():
         for line in read(f).splitlines():
             if re.search(r"\bdf\b", line) and not line.lstrip().startswith("#"):
                 assert "df -Pk" in line, f"{f}: use free_mb_of / 'df -Pk' (uutils df rejects -m): {line.strip()}"
+
+
+def test_https_unit_does_not_read_the_closed_config_dir():
+    # 1.7.0 regression: Caddy runs as a DynamicUser and /etc/global-threat-intel is 0750 root:gti, so
+    # "--config /etc/global-threat-intel/Caddyfile" failed with "permission denied" on every server.
+    unit = open(os.path.join(ROOT, "services", "global-threat-intel-https.service"), encoding="utf-8").read()
+    assert "DynamicUser=yes" in unit
+    assert "LoadCredential=Caddyfile:/etc/global-threat-intel/Caddyfile" in unit
+    exec_lines = [l for l in unit.splitlines() if l.startswith("Exec")]
+    assert exec_lines and all("/etc/global-threat-intel" not in l for l in exec_lines)
+    assert any("${CREDENTIALS_DIRECTORY}/Caddyfile" in l for l in exec_lines)

@@ -12,8 +12,11 @@ DynamicUser=yes
 StateDirectory=global-threat-intel-https
 Environment=XDG_DATA_HOME=/var/lib/global-threat-intel-https
 Environment=XDG_CONFIG_HOME=/var/lib/global-threat-intel-https/config
-ExecStart=/usr/bin/caddy run --config /etc/global-threat-intel/Caddyfile --adapter caddyfile
-ExecReload=/usr/bin/caddy reload --config /etc/global-threat-intel/Caddyfile --adapter caddyfile
+# /etc/global-threat-intel is 0750 root:gti, so the dynamic user cannot open the Caddyfile there. systemd (as
+# root) copies it into this service's private credentials directory at each start instead. Changes take effect
+# on restart ("sudo gti https refresh" restarts); there is no reload, as the admin API is off.
+LoadCredential=Caddyfile:/etc/global-threat-intel/Caddyfile
+ExecStart=/usr/bin/caddy run --config ${CREDENTIALS_DIRECTORY}/Caddyfile --adapter caddyfile
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=20
