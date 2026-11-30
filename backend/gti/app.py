@@ -1051,13 +1051,17 @@ def create_app(cfg=None, fetcher=None, journal_reader=None, stream_opener=None, 
         if not isinstance(data, dict):
             raise HTTPException(400, "Body must be a JSON object")
         recs, rejected = SENSOR.parse_remote_batch(data.get("events", []), now())
-        res = await asyncio.to_thread(collector.ingest_remote, sid, recs)
         ver = data.get("version")
         ver = ver[:20] if isinstance(ver, str) and ver.isprintable() else None
-        with db.conn() as c:
-            c.execute("UPDATE sensors SET last_seen=?, last_ip=?, last_version=COALESCE(?,last_version), "
-                      "events_total=events_total+? WHERE id=?",
-                      (now(), request.client.host if request.client else None, ver, len(recs), sid))
+        peer = request.client.host if request.client else None
+
+        def store():   # all SQLite work off the event loop: a busy write lock must never stall other requests
+            res = collector.ingest_remote(sid, recs)
+            with db.conn() as c:
+                c.execute("UPDATE sensors SET last_seen=?, last_ip=?, last_version=COALESCE(?,last_version), "
+                          "events_total=events_total+? WHERE id=?", (now(), peer, ver, len(recs), sid))
+            return res
+        res = await asyncio.to_thread(store)
         return {"ok": True, "accepted": len(recs), "rejected": rejected, "new_events": res["new_events"]}
 
     @app.get("/api/locate-me")

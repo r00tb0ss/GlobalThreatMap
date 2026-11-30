@@ -78,6 +78,10 @@ def read_journal(cursor):
     out = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
     if out.returncode not in (0, 1):
         raise RuntimeError("journalctl failed: " + out.stderr.strip()[:200])
+    if out.returncode == 1 and not out.stdout.strip() and out.stderr.strip():
+        # e.g. the saved cursor was rotated away: start over from a recent window instead of staying stuck
+        log("journalctl: " + out.stderr.strip()[:150] + " (restarting from the last 2 minutes)")
+        return [], None
     recs, last = [], cursor
     for line in out.stdout.splitlines():
         try:
@@ -172,6 +176,10 @@ def main(argv=None):
     ap.add_argument("--no-journal", action="store_true", help="do not read the systemd journal")
     ap.add_argument("--once", action="store_true", help="push one batch and exit (testing)")
     a = ap.parse_args(argv)
+    try:
+        os.nice(10)          # monitoring must never compete with the machine's real work
+    except (OSError, AttributeError):
+        pass
     token = a.token or os.environ.get("GTI_SENSOR_TOKEN", "")
     if a.token_file:
         token = open(a.token_file).read().strip()
