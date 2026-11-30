@@ -128,9 +128,11 @@ What changes when HTTPS is on:
   and otherwise leaves plain HTTP running.
 
 **Browser warning.** The certificate is signed by a CA created on this machine, so browsers warn on first visit.
-Either click through once, or trust the CA on each device: run `sudo gti https cert`, copy the file to the device
-and import it as a trusted root (Windows: certmgr; macOS: Keychain Access, "Always Trust"; Firefox: Settings,
-Certificates, Authorities; Linux: `update-ca-certificates`). Compare the SHA-256 fingerprint it prints.
+Either click through once, or trust the CA on each device. The dashboard serves its CA certificate at
+`https://<dashboard>/gti-ca.crt` (also a "Download the CA certificate" link under Settings > Sensors), so a phone or PC
+can download it directly; or run `sudo gti https cert` on the server and copy the file. Import it as a trusted root (Windows: certmgr; macOS: Keychain Access, "Always Trust"; Firefox: Settings,
+Certificates, Authorities; Linux: `update-ca-certificates`). Compare the SHA-256 fingerprint (`sudo gti https cert`
+prints it) before trusting a downloaded copy. Only the public certificate is served, never the private key.
 Public CAs (Let's Encrypt) do not issue certificates for private IP addresses, which is why a local CA is used.
 
 To reach the dashboard by a name (e.g. `threats.lan`), add it to `GTI_HTTPS_NAMES` in
@@ -145,9 +147,13 @@ longitude so arcs end there). The token is shown once. On the sensor machine (Py
 else to install):
 
 ```bash
-curl -fsSO https://<dashboard>/gti-sensor-agent.py
-python3 gti-sensor-agent.py --url https://<dashboard> --token <id.secret>
-# optional: --cowrie-log /home/cowrie/cowrie/var/log/cowrie/cowrie.json, --cafile ca.crt or --insecure (self-signed HTTPS)
+# with HTTPS (self-signed): fetch the dashboard's CA first, check its fingerprint, then verify everything else against it
+curl -fsSk -o global-threat-intel-ca.crt https://<dashboard>/gti-ca.crt
+openssl x509 -in global-threat-intel-ca.crt -noout -fingerprint -sha256     # must match: sudo gti https cert
+curl -fsS --cacert global-threat-intel-ca.crt -O https://<dashboard>/gti-sensor-agent.py
+python3 gti-sensor-agent.py --url https://<dashboard> --token <id.secret> --cafile global-threat-intel-ca.crt
+# plain HTTP instead: curl -fsSO http://<dashboard>:8080/gti-sensor-agent.py, then --url http://<dashboard>:8080
+# optional: --cowrie-log /home/cowrie/cowrie/var/log/cowrie/cowrie.json; --insecure skips verification (trusted LAN only)
 ```
 
 To keep it running, create `/etc/systemd/system/gti-sensor.service` on the sensor machine (put the token in a

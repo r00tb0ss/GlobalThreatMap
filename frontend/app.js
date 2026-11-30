@@ -1129,7 +1129,7 @@
       if (e.parentElement === $("s-tabs")) continue;
       e.classList.toggle("hidden", !e.dataset.stab.split(" ").includes(t));
     }
-    if (t === "sensors") loadSensors();
+    if (t === "sensors") { $("sn-ca").classList.toggle("hidden", location.protocol !== "https:"); loadSensors(); }
     if (t === "updates") { loadUpdate(); if ($("u-logbox").open) loadUpdateLog(); }
     try { sessionStorage.setItem("gti.stab", t); } catch (_) {}
   }
@@ -1195,9 +1195,15 @@
     const origin = location.origin;
     $("sn-new-title").textContent = verb + ": " + s.name;
     $("sn-token").value = s.token;
-    $("sn-cmd").textContent = "curl -fsSO " + origin + "/gti-sensor-agent.py\npython3 gti-sensor-agent.py --url " + origin + " --token " + s.token;
-    $("sn-hint").textContent = origin.startsWith("https:")
-      ? "If the dashboard uses its self-signed certificate, add --insecure on a trusted LAN, or --cafile <ca.crt> (from \"sudo gti https cert\") and download the script with curl -k. Run it under systemd or tmux so it keeps running (see docs/INSTALL.md)."
+    const https = origin.startsWith("https:");
+    $("sn-cmd").textContent = https
+      ? ["curl -fsSk -o global-threat-intel-ca.crt " + origin + "/gti-ca.crt",
+         "openssl x509 -in global-threat-intel-ca.crt -noout -fingerprint -sha256   # must match: sudo gti https cert (on the server)",
+         "curl -fsS --cacert global-threat-intel-ca.crt -O " + origin + "/gti-sensor-agent.py",
+         "python3 gti-sensor-agent.py --url " + origin + " --token " + s.token + " --cafile global-threat-intel-ca.crt"].join("\n")
+      : "curl -fsSO " + origin + "/gti-sensor-agent.py\npython3 gti-sensor-agent.py --url " + origin + " --token " + s.token;
+    $("sn-hint").textContent = https
+      ? "The first command fetches this dashboard's own CA certificate without checking it, so compare the fingerprint it prints with \"sudo gti https cert\" on the server before using it. Everything after that is verified. Run the agent under systemd or tmux so it keeps running (see docs/INSTALL.md)."
       : "This dashboard address is plain HTTP, so the token travels unencrypted. Fine on a trusted LAN; enable HTTPS (sudo gti https enable) otherwise. Run the agent under systemd or tmux so it keeps running (see docs/INSTALL.md).";
     $("sn-new").classList.remove("hidden"); $("sn-token").select();
   }

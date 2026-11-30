@@ -25,10 +25,7 @@ case "$cmd" in
     echo "HTTPS is off. The dashboard is on plain HTTP again, port $(conf_get GTI_PORT 8080), on all interfaces." ;;
   refresh)   # LAN IP or GTI_HTTPS_NAMES changed: regenerate the certificate list
     https_enabled || die "HTTPS is not enabled (sudo gti https enable)."
-    write_caddyfile "$(conf_get GTI_HTTPS_PORT 443)" "$(conf_get GTI_PORT 8080)"
-    caddy validate --config "$CADDYFILE" --adapter caddyfile >>"$LOG_FILE" 2>&1 || die "Generated Caddyfile is invalid (see $LOG_FILE)."
-    systemctl restart "$HTTPS_SERVICE"
-    https_check "$(conf_get GTI_HTTPS_PORT 443)" 40 || die "HTTPS did not come back (journalctl -u $HTTPS_SERVICE)."
+    refresh_https_config || { print_warnings; die "HTTPS config not changed. Log: $LOG_FILE"; }
     echo "Certificate names refreshed:"; https_names | sed 's/^/  /' ;;
   cert)      # the CA to trust on client devices
     [[ -r "$HTTPS_ROOT_CA" ]] || die "No CA yet. Enable HTTPS first: sudo gti https enable"

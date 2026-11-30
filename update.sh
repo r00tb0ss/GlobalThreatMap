@@ -157,6 +157,8 @@ step_ok "$(ADMIN_RELEASE="$NEW_REL" admin_root version)"
 step "Updating services"
 PROFILE="unchanged"; install_units "$NEW_REL" "512M"
 run systemctl enable --now "${ACTIVATE_UNITS[@]}"   # units added by newer releases (e.g. auto-update)
+# built-in HTTPS: pick up Caddyfile changes of the new release (never fatal: plain HTTPS keeps running as before)
+if https_enabled; then refresh_https_config || true; fi
 step_ok
 
 step "Starting and health-checking"

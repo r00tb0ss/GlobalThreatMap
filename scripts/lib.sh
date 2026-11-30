@@ -174,10 +174,34 @@ write_caddyfile() {   # write_caddyfile HTTPS_PORT APP_PORT
 
 ${sites} {
 	tls internal
-	reverse_proxy 127.0.0.1:${ap}
+	# the CA certificate (public part only) for installing on phones, PCs and sensor machines
+	handle /gti-ca.crt {
+		rewrite * /pki/authorities/local/root.crt
+		root * ${HTTPS_STATE}
+		header Content-Type application/x-x509-ca-cert
+		header Content-Disposition "attachment; filename=\"global-threat-intel-ca.crt\""
+		file_server
+	}
+	handle {
+		reverse_proxy 127.0.0.1:${ap}
+	}
 }
 CADDY
   chown root:root "$tmp"; chmod 0644 "$tmp"; mv "$tmp" "$CADDYFILE"
+}
+
+# refresh_https_config : regenerate the Caddyfile (e.g. after an update changed its template) and restart Caddy.
+# Keeps the old file and returns non-zero if the new one does not validate or Caddy does not come back.
+refresh_https_config() {
+  local hp ap old; hp="$(conf_get GTI_HTTPS_PORT 443)"; ap="$(conf_get GTI_PORT 8080)"
+  old="$(mktemp)"; cp -p "$CADDYFILE" "$old" 2>/dev/null || : >"$old"
+  write_caddyfile "$hp" "$ap"
+  if ! caddy validate --config "$CADDYFILE" --adapter caddyfile >>"$LOG_FILE" 2>&1; then
+    cp -p "$old" "$CADDYFILE"; rm -f "$old"; warn "new Caddyfile did not validate; kept the previous one"; return 1
+  fi
+  if systemctl restart "$HTTPS_SERVICE" >>"$LOG_FILE" 2>&1 && https_check "$hp" 30; then rm -f "$old"; return 0; fi
+  cp -p "$old" "$CADDYFILE"; rm -f "$old"; systemctl restart "$HTTPS_SERVICE" >>"$LOG_FILE" 2>&1 || true
+  warn "HTTPS did not come back with the new Caddyfile; restored the previous one"; return 1
 }
 
 https_check() {   # https_check PORT TIMEOUT_S : the dashboard answers over TLS and the cert verifies against our CA

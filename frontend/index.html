@@ -91,6 +91,8 @@
     <section id="sensors-card" class="card wide stab hidden" data-stab="sensors" aria-labelledby="sn-title">
       <h2 id="sn-title">Remote sensors</h2>
       <p class="muted small">A sensor is another machine of yours (a Raspberry Pi, a VPS, a honeypot box) that watches its own SSH logins and firewall blocks and sends them here. Their attackers appear on the map and in the live feed as <strong>observed</strong>, with arcs ending at the sensor's location. Each sensor has its own token that you can revoke. The built-in sensor for <em>this</em> machine is on the Sources page.</p>
+      <p id="sn-ca" class="small hidden"><a href="/gti-ca.crt" download="global-threat-intel-ca.crt">Download the CA certificate</a>
+        <span class="muted">(this dashboard's HTTPS certificate authority: install it on a device or sensor so the browser warning goes away and the agent can verify the connection. Check its fingerprint against <code>sudo gti https cert</code> on the server.)</span></p>
       <div class="tblwrap"><table class="tbl small" id="sn-tbl"><thead><tr><th>Name</th><th>Status</th><th>Last seen</th><th>Events</th><th>Location</th><th></th></tr></thead>
         <tbody id="sn-body"></tbody></table></div>
       <p id="sn-empty" class="muted small hidden">No sensors yet. Add one below.</p>
