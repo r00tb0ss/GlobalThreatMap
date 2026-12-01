@@ -181,7 +181,7 @@ i.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
 /* one attacker session on your sensor: a summary row that expands to every event */
 .sess { margin-top: 4px; }
 .sess summary { cursor: pointer; color: var(--muted); font-size: 11px; }
-.sess-list { margin: 4px 0 0; padding-left: 18px; max-height: 260px; overflow: auto; overscroll-behavior: contain;
+.sess-list { margin: 4px 0 0; padding-left: 32px; max-height: 260px; overflow: auto; overscroll-behavior: contain;
   font-family: ui-monospace, Consolas, monospace; font-size: 11px; overflow-wrap: anywhere; }
 .ip-link { color: var(--accent, #58a6ff); text-decoration: underline; text-underline-offset: 2px; }
 .arc-hit { cursor: pointer; }
