@@ -109,6 +109,28 @@ def default_lookup_fetcher(url, headers):
     return (gunzip_bounded(body, F.MAX_BODY) if gz else body).decode("utf-8", "replace")
 
 
+def map_selection(items, limit):
+    """The map shows at most `limit` dots. Ranking purely by score would let the higher-weighted lists fill every
+    place, so a low-weighted source (e.g. DShield, 45) never appears unless another list also has the IP. Half the
+    places are therefore shared out evenly: each source present gets its own highest-scoring IPs first, then the
+    rest go by score. `items` is already sorted best first; the result keeps that order."""
+    if len(items) <= limit:
+        return items
+    per_src = {}
+    for i, a in enumerate(items):
+        for src in a["sources"]:
+            per_src.setdefault(src, []).append(i)
+    reserve = (limit // 2) // max(1, len(per_src))
+    chosen = set()
+    for idx in per_src.values():
+        chosen.update(idx[:reserve])
+    for i in range(len(items)):
+        if len(chosen) >= limit:
+            break
+        chosen.add(i)
+    return [items[i] for i in sorted(chosen)][:limit]
+
+
 def create_app(cfg=None, fetcher=None, journal_reader=None, stream_opener=None, lookup_fetcher=None):
     lookup_fetcher = lookup_fetcher or default_lookup_fetcher
     cfg = cfg or config.load()
@@ -396,7 +418,7 @@ def create_app(cfg=None, fetcher=None, journal_reader=None, stream_opener=None, 
         items = filtered(source, category, (q or "").strip() or None, min_score, located=True)
         return {"total": len(items), "returned": min(len(items), limit), "truncated": len(items) > limit,
                 "geoip_available": geo.available, "unhealthy_sources": stale_info(),
-                "points": [public_point(a) for a in items[:limit]]}
+                "points": [public_point(a) for a in map_selection(items, limit)]}
 
     @app.get("/api/events")
     def events(limit: int = 100, before_id: int | None = None, source: str | None = None,

@@ -158,3 +158,18 @@ def test_disabled_source_hidden_and_keyed_source_rules(authed, app):
     assert authed.put("/api/sources/abuseipdb", json={"api_key": "has space"}).status_code == 422
     r = authed.put("/api/sources/abuseipdb", json={"api_key": ""}).json()
     assert r["has_key"] is False and r["enabled"] is False
+
+
+def test_map_gives_every_source_a_share_when_capped():
+    from gti.app import map_selection
+    # 8 high-scoring CINS IPs and 4 lower-scoring DShield IPs, best first, as filtered() returns them
+    items = [{"ip": f"c{i}", "sources": ["cins"], "score": 55} for i in range(8)] + \
+            [{"ip": f"d{i}", "sources": ["dshield"], "score": 45} for i in range(4)]
+    got = [a["ip"] for a in map_selection(items, 8)]
+    assert len(got) == 8
+    assert sum(ip.startswith("d") for ip in got) == 2          # half the places shared by 2 sources: 2 each at least
+    assert got[:6] == [f"c{i}" for i in range(6)] and got[6:] == ["d0", "d1"]   # still best first; DShield's best
+    assert map_selection(items, 20) == items                    # under the cap nothing changes
+    assert [a["ip"] for a in map_selection(items, 1)] == ["c0"]   # tiny cap: by score only
+    both = [{"ip": "x", "sources": ["cins", "dshield"], "score": 70}] + items
+    assert len(map_selection(both, 8)) == 8                       # an IP on both lists counts for both, never twice

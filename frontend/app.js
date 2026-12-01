@@ -201,7 +201,7 @@
       m.addTo(S.layer); S.markers.set(pt.ip, m); shown++;
     }
     const d = S.mapInfo || { returned: 0, total: 0 };
-    $("m-count").textContent = shown + " of " + d.total + " located IPs" + (d.truncated ? " (highest scores shown; raise the limit in Settings)" : "") +
+    $("m-count").textContent = shown + " of " + d.total + " located IPs" + (d.truncated ? " (highest scores shown, with a share for every source; raise the limit in Settings)" : "") +
       (shown < d.returned ? " \u00b7 " + (d.returned - shown) + " hidden by Layers" : "");
     if (S.selected) highlight(S.selected);
   }
