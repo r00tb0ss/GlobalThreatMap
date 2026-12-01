@@ -1,5 +1,5 @@
 [Unit]
-Description=Global Threat Intelligence Platform (dashboard, API, collectors)
+Description=Global Threat Intel (dashboard, API, collectors)
 Documentation=file:///opt/global-threat-intel/current/docs/README.md
 Wants=network-online.target
 After=network-online.target

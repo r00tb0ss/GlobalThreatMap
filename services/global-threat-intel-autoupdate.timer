@@ -1,5 +1,5 @@
 [Unit]
-Description=Daily update check for the Global Threat Intelligence Platform
+Description=Daily update check for the Global Threat Intel
 
 [Timer]
 OnCalendar=*-*-* 04:15:00

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Global Threat Intelligence Platform - installer
+# Global Threat Intel - installer
 #   sudo ./install.sh [--port N] [--local-only] [--https [--https-port N]] [--offline] [--force] [--yes] [--repair]
 # Supported: Ubuntu Server 24.04+ (x86-64, ARM64), Raspberry Pi OS 64-bit (bookworm+) on Pi 4 / Pi 5.
 set -Eeuo pipefail

@@ -12,7 +12,7 @@ ok()   { printf '  %sOK%s    %s\n' "$C_OK" "$C_0" "$*"; }
 bad()  { printf '  %sFAIL%s  %s\n' "$C_ERR" "$C_0" "$*"; FAIL=1; }
 note() { printf '  %sWARN%s  %s\n' "$C_WARN" "$C_0" "$*"; }
 
-echo "Global Threat Intelligence Platform health"
+echo "Global Threat Intel health"
 [[ -L "$CURRENT" ]] && ok "installed: v$(pkg_version "$CURRENT") at $(readlink -f "$CURRENT")" || { bad "not installed"; exit 1; }
 systemctl is-active --quiet "$SERVICE" && ok "service running" || bad "service not running (journalctl -u $SERVICE)"
 systemctl is-enabled --quiet "$SERVICE" && ok "starts at boot" || bad "service not enabled at boot"

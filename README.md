@@ -1,4 +1,4 @@
-# Global Threat Intelligence Map
+# Global Threat Intel
 
 A self-hosted, live cyber-threat map and IP-intelligence dashboard. It runs on a Raspberry Pi 4/5 or any
 Ubuntu Server 24.04+ machine (x86-64 or ARM64). You install it with one command, it needs no API keys,

@@ -1,5 +1,5 @@
 [Unit]
-Description=Global Threat Intelligence Platform - HTTPS front end (Caddy, optional)
+Description=Global Threat Intel - HTTPS front end (Caddy, optional)
 Documentation=file:///opt/global-threat-intel/current/docs/INSTALL.md
 Wants=network-online.target
 After=network-online.target global-threat-intel.service

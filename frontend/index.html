@@ -4,12 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Global Threat Intel</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div id="auth" class="auth hidden">
   <form id="auth-form" class="card" autocomplete="on">
+    <img class="auth-logo" src="favicon.svg" alt="" width="72" height="72">
     <h1>Global Threat Intel</h1>
     <p id="auth-intro" class="muted"></p>
     <label id="token-row" class="hidden">Setup token
@@ -26,7 +30,7 @@
 
 <div id="main" class="hidden">
   <header class="top">
-    <strong class="brand">Global Threat Intel <span id="app-ver" class="ver" title="Installed version"></span></strong>
+    <strong class="brand"><img class="brand-ic" src="favicon.svg" alt="" width="24" height="24"><span class="brand-name">Global Threat Intel</span> <span id="app-ver" class="ver" title="Installed version"></span></strong>
     <button id="upd-note" class="upd-note hidden" type="button" title="Open Settings → Updates"></button>
     <nav id="tabs" role="tablist">
       <button data-view="map" class="active">Map</button>

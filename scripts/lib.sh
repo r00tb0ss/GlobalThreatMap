@@ -4,7 +4,7 @@
 # Sourced, never executed directly.
 
 APP_NAME="global-threat-intel"
-APP_TITLE="Global Threat Intelligence Platform"
+APP_TITLE="Global Threat Intel"
 PREFIX="/opt/${APP_NAME}"
 RELEASES="${PREFIX}/releases"
 CURRENT="${PREFIX}/current"

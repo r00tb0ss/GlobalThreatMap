@@ -76,4 +76,4 @@ jobs:
           notes="docs/release-notes/${GITHUB_REF_NAME}.md"
           if [ -f "$notes" ]; then n=(--notes-file "$notes"); else n=(--generate-notes); fi
           gh release create "${GITHUB_REF_NAME}" dist/*.tar.gz dist/*.tar.gz.sha256 dist/SHA256SUMS \
-            --title "Global Threat Intelligence Map ${GITHUB_REF_NAME}" "${n[@]}" --verify-tag
+            --title "Global Threat Intel ${GITHUB_REF_NAME}" "${n[@]}" --verify-tag

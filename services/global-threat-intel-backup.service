@@ -1,5 +1,5 @@
 [Unit]
-Description=Global Threat Intelligence Platform - scheduled backup
+Description=Global Threat Intel - scheduled backup
 After=global-threat-intel.service
 
 [Service]

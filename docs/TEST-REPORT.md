@@ -1,4 +1,4 @@
-# Test report: Global Threat Intelligence Platform 1.9.1
+# Test report: Global Threat Intel 1.9.1
 
 Date: 2026-11-18. Tested application version: **1.2.0** (release archives in `dist/`, checksums in `dist/SHA256SUMS`).
 1.1.0 added the Check Point and Radware arc sources; 1.2.0 adds the "What this IP is doing" panel, host details (reverse DNS, network blocks, neighbours), blocklist.de

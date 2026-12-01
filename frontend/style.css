@@ -27,7 +27,9 @@ label.inline input { width: 70px; }
 
 #main { display: flex; flex-direction: column; height: 100%; }
 .top { display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-.brand { white-space: nowrap; }
+.brand { white-space: nowrap; display: inline-flex; align-items: center; gap: 8px; }
+.brand-ic { width: 24px; height: 24px; flex: none; }
+.auth-logo { display: block; margin: 0 auto 6px; filter: drop-shadow(0 0 10px rgba(56, 217, 255, .35)); }
 #tabs { display: flex; gap: 4px; overflow-x: auto; flex: 1; min-width: 0; scrollbar-width: none; }
 #tabs button { background: transparent; border-color: transparent; white-space: nowrap; }
 #tabs button.active { border-color: var(--accent); color: var(--accent); }
@@ -122,7 +124,9 @@ i.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
 
 @media (max-width: 767px) {
   .top { padding: 6px 12px; gap: 6px; }
-  .brand { display: none; }
+  .brand .brand-name, .brand .ver { display: none; }   /* phones: the icon alone, to leave room for the tabs */
+  /* the map credits wrap to two lines on phones: keep the Legend button above them */
+  .leaflet-bottom.leaflet-left { bottom: 34px; }
   #tabs { order: 3; flex-basis: 100%; }
   .view { padding: 10px 12px; }
   .toolbar { padding: 6px 12px; }

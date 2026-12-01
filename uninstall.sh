@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Uninstall the Global Threat Intelligence Platform.
+# Uninstall the Global Threat Intel.
 #   sudo ./uninstall.sh              standard: remove application + services; KEEP database, config, backups
 #   sudo ./uninstall.sh --complete   also delete database, configuration, data, logs and the service account
 #                                    (asks you to type DELETE; a final backup is offered first)

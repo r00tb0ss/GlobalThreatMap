@@ -1,5 +1,5 @@
 [Unit]
-Description=Daily backup of the Global Threat Intelligence Platform
+Description=Daily backup of the Global Threat Intel
 
 [Timer]
 OnCalendar=*-*-* 03:30:00

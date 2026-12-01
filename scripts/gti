@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# gti - management command for the Global Threat Intelligence Platform (installed as /usr/local/sbin/gti)
+# gti - management command for the Global Threat Intel (installed as /usr/local/sbin/gti)
 set -euo pipefail
 APP=/opt/global-threat-intel/current
-[[ -d "$APP" ]] || { echo "Global Threat Intelligence Platform is not installed." >&2; exit 1; }
+[[ -d "$APP" ]] || { echo "Global Threat Intel is not installed." >&2; exit 1; }
 cmd="${1:-help}"; shift || true
 need_root() { [[ $EUID -eq 0 ]] || { echo "Run as root: sudo gti $cmd" >&2; exit 1; }; }
 case "$cmd" in

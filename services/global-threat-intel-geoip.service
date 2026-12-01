@@ -1,5 +1,5 @@
 [Unit]
-Description=Global Threat Intelligence Platform - refresh DB-IP Lite GeoIP/ASN databases
+Description=Global Threat Intel - refresh DB-IP Lite GeoIP/ASN databases
 Wants=network-online.target
 After=network-online.target
 
