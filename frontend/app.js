@@ -899,6 +899,84 @@
     tr.addEventListener("click", () => { show("map"); openDetail(ev.ip); });
     return tr;
   }
+  // One attacker on one of your sensors produces a burst of events (a Mirai bot runs 20+ commands in two seconds).
+  // The feed shows such a burst as ONE session row: events from the same IP on the same sensor, less than
+  // SESSION_GAP seconds apart. The row summarises the session and expands to every event in order.
+  const SESSION_GAP = 300;
+  const sessKey = (e) => e.source + "|" + (e.sensor_id || "") + "|" + e.ip;
+  const isObserved = (e) => e.observation_type === "direct_observation" || OBS_SRC.includes(e.source);
+  function groupSessions(evs) {          // -> groups, each a list of events oldest first
+    const open = new Map(), out = [];
+    for (const e of [...evs].sort((a, b) => a.ts - b.ts || (a.id || 0) - (b.id || 0))) {
+      const k = sessKey(e), g = open.get(k);
+      if (g && e.ts - g[g.length - 1].ts <= SESSION_GAP) g.push(e);
+      else { const ng = [e]; open.set(k, ng); out.push(ng); }
+    }
+    return out;
+  }
+  const plural = (n, word) => n + " " + word + (n > 1 ? "s" : "");
+  function sessionSummary(evs) {
+    const n = {}, first = {};
+    for (const e of evs) { n[e.category] = (n[e.category] || 0) + 1; if (!(e.category in first)) first[e.category] = e; }
+    const parts = [];
+    const tried = (n.ssh_bruteforce || 0) + (n.telnet_bruteforce || 0);
+    if (tried) parts.push(plural(tried, "failed login"));
+    if (n.honeypot_access) parts.push("logged in" + (first.honeypot_access.detail ? " as " + first.honeypot_access.detail : ""));
+    if (n.honeypot_command) parts.push("ran " + plural(n.honeypot_command, "command"));
+    if (n.malware_download) parts.push(plural(n.malware_download, "download"));
+    if (n.proxy_abuse) parts.push(plural(n.proxy_abuse, "tunnel attempt"));
+    if (n.web_exploit) parts.push(plural(n.web_exploit, "exploit attempt"));
+    if (n.web_attack) parts.push(plural(n.web_attack, "web attack"));
+    if (n.blocked_connection) parts.push(plural(n.blocked_connection, "blocked connection"));
+    const svc = n.web_exploit || n.web_attack ? "Web attacks"
+      : evs.some((e) => e.port === 23) ? "Telnet session" : evs.some((e) => e.port === 22) ? "SSH session" : "Session";
+    return svc + ": " + parts.join(", ");
+  }
+  function sessionRow(evs, kind, fresh, open) {
+    if (evs.length === 1) return kind === "ips" ? feedRow(evs[0], fresh) : observedAttackRow(evs[0], fresh);
+    const last = evs[evs.length - 1], cats = [...new Set(evs.map((e) => e.category))], cat = primaryCat(cats);
+    const t = (e) => new Date(e.ts * 1000).toLocaleTimeString();
+    const list = el("ol", { class: "sess-list" }, ...evs.slice(-300).map((e) =>
+      el("li", {}, el("span", { class: "muted" }, t(e) + " "), e.doing || CAT[e.category] || e.category)));
+    const det = el("details", { class: "sess" }, el("summary", {}, "Show all " + evs.length + " events"), list);
+    if (open) det.open = true;
+    det.addEventListener("click", (ev) => ev.stopPropagation());   // expanding is not "investigate this IP"
+    const what = el("td", {}, el("span", { class: "badge b-obs" }, kind === "ips" ? "Observed" : "Observed here"), sessionSummary(evs), det);
+    const type = el("td", {}, el("i", { class: "dot", style: "background:" + (COLOR[cat] || "#8b949e") }), " ", CAT[cat] || cat,
+      cats.length > 1 ? el("span", { class: "muted" }, " +" + (cats.length - 1) + " more") : "");
+    const when = el("td", {}, t(last), el("div", { class: "muted small" }, "since " + t(evs[0])));
+    const target = last.sensor_id && S.mySensors.get(last.sensor_id) ? S.mySensors.get(last.sensor_id).name : last.sensor_id ? "a sensor" : "this machine";
+    const tr = kind === "ips"
+      ? el("tr", { class: "click" + (fresh ? " new" : "") }, when, el("td", { class: "mono" }, last.ip), el("td", {}, last.country || "?"),
+          type, what, el("td", {}, srcName(last.source)))
+      : el("tr", { class: "click" + (fresh ? " new" : "") }, when,
+          el("td", {}, el("span", { class: "mono ip-link" }, last.ip), (last.country ? " (" + last.country + ")" : "") + " \u2192 " + target),
+          type, what, el("td", {}, String(evs.length)), el("td", {}, srcName(last.source)));
+    tr.title = "Click to investigate " + last.ip;
+    tr.addEventListener("click", () => { show("map"); openDetail(last.ip); });
+    return tr;
+  }
+  function trackSessions(groups, kind) {   // remember the newest row of each attacker so live events can join it
+    S.feedSessions = new Map();
+    for (const g of groups) if (g.tr) S.feedSessions.set(sessKey(g[0]), g);
+    S.feedSessionKind = kind;
+  }
+  function pushObserved(ev, kind) {
+    if (!S.feedSessions || S.feedSessionKind !== kind) trackSessions([], kind);
+    const k = sessKey(ev), g = S.feedSessions.get(k);
+    if (g && g.tr && g.tr.isConnected && ev.ts - g[g.length - 1].ts <= SESSION_GAP) {
+      g.push(ev);
+      const wasOpen = !!(g.tr.querySelector("details.sess") || {}).open;
+      g.tr.remove();
+      g.tr = sessionRow(g, kind, true, wasOpen);
+      feedPush(g.tr);
+      return;
+    }
+    const ng = [ev];
+    ng.tr = sessionRow(ng, kind, true);
+    S.feedSessions.set(k, ng);
+    feedPush(ng.tr);
+  }
   function fillSourceSelect() {
     const sel = $("f-source"), cur = sel.value, arcs = feedKind() === "attacks";
     const list = (S.sources || []).filter((s) => (arcs ? inAttacks(s.id) : !ARC_SRC[s.id]));
@@ -918,7 +996,16 @@
         const p = new URLSearchParams({ limit: "200" }); if (src) p.set("source", src);
         const d = await api("/api/events?" + p);
         if (feedKind() !== kind) return;
-        $("feed-body").replaceChildren(...d.events.map((e) => feedRow(e, false)));
+        // observed events (your sensors) are grouped per attacker session; reported listings stay one row each
+        const groups = groupSessions(d.events.filter(isObserved)), groupOf = new Map(), rowsOut = [];
+        for (const g of groups) for (const e of g) groupOf.set(e, g);
+        for (const e of d.events) {
+          const g = groupOf.get(e);
+          if (!g) rowsOut.push(feedRow(e, false));
+          else if (!g.tr) { g.tr = sessionRow(g, "ips", false); rowsOut.push(g.tr); }   // placed at its newest event
+        }
+        trackSessions(groups, "ips");
+        $("feed-body").replaceChildren(...rowsOut);
         if (!d.events.length) feedEmpty("No events yet. Feeds are collected on a schedule; check Sources for status.");
         banner(d.unhealthy_sources);
       } else {
@@ -934,15 +1021,19 @@
         // fill the whole list and hide the other sources. Observed attacks (with IPs) count as one source.
         const per = {};
         for (const f of d.flows) (per[f.source] = per[f.source] || []).push({ f });
-        per.local_sensor = obs.events.filter((e) => e.ts >= since).map((e) => ({ e, ts: e.ts }));
+        const obsEvents = obs.events.filter((e) => e.ts >= since), groups = groupSessions(obsEvents);
+        per.local_sensor = groups.map((g) => ({ g, ts: g[g.length - 1].ts }));
         for (const k in per) per[k].sort((a, b) => (b.ts || b.f.ts) - (a.ts || a.f.ts) || ((b.f || {}).count || 0) - ((a.f || {}).count || 0));
         const lists = Object.values(per), rows = [];
         for (let i = 0; rows.length < ATTACK_ROWS && lists.some((l) => i < l.length); i++)
           for (const l of lists) if (i < l.length && rows.length < ATTACK_ROWS) rows.push(l[i]);
-        $("feed-body").replaceChildren(...rows.map((r) => (r.e ? observedAttackRow(r.e, false) : attackRow(r.f, false))));
+        $("feed-body").replaceChildren(...rows.map((r) => (r.g ? (r.g.tr = sessionRow(r.g, "attacks", false)) : attackRow(r.f, false))));
+        trackSessions(groups, "attacks");
         if (!rows.length) feedEmpty("No attacks in the last hour. The sources may be disabled or not yet collected; check Sources.");
         $("f-note").textContent = FEED_NOTE.attacks + " Showing " + rows.length.toLocaleString() + " of " +
-          (d.flows.length + per.local_sensor.length).toLocaleString() + " from the last hour.";
+          (d.flows.length + per.local_sensor.length).toLocaleString() + " from the last hour" +
+          (obsEvents.length > groups.length ? " (your sensors' " + obsEvents.length.toLocaleString() + " events grouped into " +
+            plural(groups.length, "attacker session") + ")." : ".");
         banner(d.unhealthy_sources || []);
       }
     } catch (e) { $("f-status").textContent = e.message; }
@@ -1008,8 +1099,8 @@
       if (msg.type !== "event") return;
       const ev = msg.event;
       if (S.view === "feed" && !S.paused && (!$("f-source").value || $("f-source").value === ev.source)) {
-        if (feedKind() === "ips") feedPush(feedRow(ev, true));
-        else if (OBS_SRC.includes(ev.source)) feedPush(observedAttackRow(ev, true));
+        if (feedKind() === "ips") { if (isObserved(ev)) pushObserved(ev, "ips"); else feedPush(feedRow(ev, true)); }
+        else if (OBS_SRC.includes(ev.source)) pushObserved(ev, "attacks");
       }
       animate(ev);   // live events always animate, also during replay
       if (ev.category === "web_exploit" || ev.category === "web_attack") { clearTimeout(S.myexTimer); S.myexTimer = setTimeout(loadMyExploits, 3000); }
