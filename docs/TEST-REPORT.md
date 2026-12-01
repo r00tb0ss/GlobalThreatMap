@@ -1,4 +1,4 @@
-# Test report: Global Threat Intelligence Platform 1.9.0
+# Test report: Global Threat Intelligence Platform 1.9.1
 
 Date: 2026-11-18. Tested application version: **1.2.0** (release archives in `dist/`, checksums in `dist/SHA256SUMS`).
 1.1.0 added the Check Point and Radware arc sources; 1.2.0 adds the "What this IP is doing" panel, host details (reverse DNS, network blocks, neighbours), blocklist.de
@@ -39,7 +39,7 @@ fresh), and there is no real network interface or router in front of it.
 What *was* verified for ARM64: `pip download --only-binary --platform manylinux2014_aarch64` resolved every dependency for
 CPython 3.11, 3.12, 3.13 and (since 1.2.1) 3.14 (no source builds needed), and those wheels are bundled in the offline package.
 
-## Automated tests: 149 passed, 1 skipped, 0 failed (1.9.0)
+## Automated tests: 150 passed, 1 skipped, 0 failed (1.9.1)
 
 Run on Windows/Python 3.13 and on Ubuntu 26.04/Python 3.14 (1.2.1); 1.2.0 also on Ubuntu 24.04/Python 3.12.
 
@@ -111,6 +111,20 @@ no third-party URLs, vendored-file integrity. `shellcheck -S warning` is clean o
     replay). They now load at start and refresh every minute.
 21. Replay was on by default and labelled "last 24h", but replayed arcs only covered the last hour and looped. Live
     is now the default; replay is labelled as a loop of recorded data with its real time ranges.
+
+## 1.9.1: every source on the capped map, one Live feed row per attacker session
+
+Ubuntu 26.04.1, 2026-12-01, on the 1.9.0 test install with live DShield data, updated to 1.9.1 through the dashboard upload.
+
+| Check | Result |
+|---|---|
+| Map at the 5,000-dot cap (about 41,900 located IPs) | PASS: DShield-only IPs shown 0 -> 416, all DShield IPs 420 -> 798, blocklist.de 433 -> 849; still exactly 5,000, still best first |
+| Map source filter DShield | PASS: all 2,000 shown |
+| First attempt (reserve each source's best IPs) | Rejected in testing: those were mostly IPs other lists already brought in (34 new DShield-only dots); the share now goes to IPs only that source lists |
+| Live feed, Attacks view: two Mirai-style bursts (21 and 5 events) via the sensor API | PASS: 2 session rows with summary and count; "Show all" lists every event in order; expanding does not open the map |
+| Live events with the page open | PASS: a new command joined the open session (22, still one row, still expanded, moved up); a new attacker got its own row |
+| Live feed, IP listings view | PASS: same grouping; reported listings unchanged |
+| Browser console | PASS: no errors |
 
 ## 1.9.0: scoring, DShield / ThreatFox, web-exploit detection (agent 1.4), Layers panel
 
