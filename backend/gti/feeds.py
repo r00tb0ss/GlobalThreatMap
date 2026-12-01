@@ -377,6 +377,8 @@ WEIGHTS = {k: v["weight"] for k, v in FEEDS.items()}
 OBSERVED_WEIGHTS = {
     "ssh_bruteforce": 60, "telnet_bruteforce": 60, "blocked_connection": 40,
     "proxy_abuse": 75, "honeypot_access": 80, "honeypot_command": 90, "malware_download": 95,
+    # a request matching a known exploit (CVE) signature is clear intent; a generic injection/traversal pattern less so
+    "web_exploit": 80, "web_attack": 55,
 }
 for _src in ("local_sensor", "remote_sensors"):
     for _cat, _w in OBSERVED_WEIGHTS.items():
@@ -398,6 +400,8 @@ CATEGORIES = {   # id -> (label, observation type it comes from)
     "honeypot_command": "Ran commands on a honeypot (observed)",
     "malware_download": "Downloaded malware to a honeypot (observed)",
     "proxy_abuse": "Tried to tunnel through a honeypot (observed)",
+    "web_exploit": "Exploit attempt on a sensor (observed)",
+    "web_attack": "Web attack on a sensor (observed)",
 }
 
 

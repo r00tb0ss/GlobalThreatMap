@@ -209,12 +209,16 @@ HONEYPOT_SHORT = {   # {via} becomes " via SSH" / " via Telnet" when the port is
     "honeypot_command": "Ran on a honeypot{via}",
     "malware_download": "Downloaded to a honeypot{via}",
     "proxy_abuse": "Tried to tunnel traffic through a honeypot{via}",
+    "web_exploit": "Exploit attempt{via}",
+    "web_attack": "Web attack{via}",
 }
 HONEYPOT_LONG = {
     "honeypot_access": "Logged in to a honeypot of yours {n} time(s): the honeypot accepts any plausible login, so this IP now believes it has a shell.",
     "honeypot_command": "Ran {n} command(s) inside a honeypot of yours, the step after breaking in.",
     "malware_download": "Downloaded or uploaded {n} file(s) in a honeypot of yours, typically malware or a bot installer.",
     "proxy_abuse": "Tried {n} time(s) to use a honeypot of yours as a proxy to reach other hosts.",
+    "web_exploit": "Sent {n} request(s) to a web server of yours that match a known exploit (a specific vulnerability, usually with a CVE).",
+    "web_attack": "Sent {n} request(s) to a web server of yours with an injection or file-traversal attack pattern.",
 }
 
 
@@ -231,7 +235,7 @@ def short_activity(source, category, malware=None, port=None, tags=None, detail=
         return f"Botnet C2 server{' for ' + malware if malware else ''}{f' (port {port})' if port else ''}"
     me = "one of your sensors" if source == "remote_sensors" else "this machine"
     if category in HONEYPOT_SHORT:
-        via = {22: " via SSH", 23: " via Telnet"}.get(int(port), "") if port else ""
+        via = {22: " via SSH", 23: " via Telnet", 80: " over HTTP", 443: " over HTTPS"}.get(int(port), "") if port else ""
         return HONEYPOT_SHORT[category].format(via=via) + (": " + detail if detail else "")
     if category == "telnet_bruteforce":
         return f"Telnet password guessing against {'a honeypot' if source == 'remote_sensors' else me}" + (f" ({detail})" if detail else "")

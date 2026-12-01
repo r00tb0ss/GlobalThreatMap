@@ -42,6 +42,8 @@ and every item on screen says where it came from.
   - **Attacks:** every attack from the last hour, with exploits and CVEs, malware, botnets, scanners and MITRE
     tactics from the threat maps. Attacks on your own machine show the attacker's IP: click it to investigate.
     The vendor threat maps publish no attacker IPs, so their rows show the area only.
+- **Live exploits on your own servers.** The sensor agent reads web server logs and reports requests matching known exploits
+  (about 30, with CVE names) in real time, with the real attacker IP.
 - **Remote sensors.** Add other machines (Pis, VPSs, Cowrie honeypots) under Settings > Sensors; they push their own
   SSH/firewall observations with real attacker IPs, and arcs end at each sensor.
 - **Layers panel.** Choose what the map shows: each source, each kind of event, your own sensors' arcs, the vendor maps

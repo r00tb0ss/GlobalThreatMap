@@ -8,13 +8,15 @@
                 ssh_bruteforce: "SSH brute force (observed)", telnet_bruteforce: "Telnet brute force (observed)",
                 blocked_connection: "Firewall block (observed)",
                 honeypot_access: "Logged in to a honeypot (observed)", honeypot_command: "Ran commands on a honeypot (observed)",
-                malware_download: "Downloaded malware to a honeypot (observed)", proxy_abuse: "Tried to tunnel through a honeypot (observed)" };
+                malware_download: "Downloaded malware to a honeypot (observed)", proxy_abuse: "Tried to tunnel through a honeypot (observed)",
+                web_exploit: "Exploit attempt on a sensor (observed)", web_attack: "Web attack on a sensor (observed)" };
   // One colour per category, used for markers, pulses, arcs, legend and the ticker.
   const COLOR = { botnet_c2: "#ff4d6d", ssh_bruteforce: "#38d9ff", blocked_connection: "#69db7c",
                   compromised_host: "#c77dff", reported_attacker: "#ffa94d",
-                  telnet_bruteforce: "#e8590c", honeypot_access: "#ffd43b", honeypot_command: "#748ffc", malware_download: "#ff6b6b", proxy_abuse: "#3bc9db" };
+                  telnet_bruteforce: "#e8590c", honeypot_access: "#ffd43b", honeypot_command: "#748ffc", malware_download: "#ff6b6b", proxy_abuse: "#3bc9db",
+                  web_exploit: "#e64980", web_attack: "#fd7e14" };
   // most serious first: this decides which colour a dot with several categories gets
-  const CAT_PRIORITY = ["botnet_c2", "malware_download", "honeypot_command", "honeypot_access", "ssh_bruteforce", "telnet_bruteforce",
+  const CAT_PRIORITY = ["botnet_c2", "malware_download", "web_exploit", "honeypot_command", "honeypot_access", "web_attack", "ssh_bruteforce", "telnet_bruteforce",
                         "proxy_abuse", "blocked_connection", "compromised_host", "reported_attacker"];
   const primaryCat = (cats) => CAT_PRIORITY.find((c) => cats.includes(c)) || cats[0];
   // MITRE ATT&CK tactic colours for sensor-network arcs (GreyNoise)
@@ -339,7 +341,7 @@
     const top = L.control({ position: "topright" });
     top.onAdd = () => {
       const box = el("details", { class: "legend top-panel" }, el("summary", {}, "Top activity"), el("div", { id: "top-body" }, el("div", { class: "lg-note" }, "Waiting for sensor data…")),
-        el("div", { id: "top-ex" }));
+        el("div", { id: "top-ex" }), el("div", { id: "top-myex" }));
       if (window.innerWidth >= 1024) box.open = true;
       L.DomEvent.disableClickPropagation(box); L.DomEvent.disableScrollPropagation(box);
       return box;
@@ -509,6 +511,18 @@
       el("div", { class: "lg-note" }, "Shown arc sources, recent hour. Sources count differently, so totals mix scales."));
   }
 
+  // exploits that hit YOUR sensors: exact attacker IPs, so unlike the vendor list these can be investigated
+  async function loadMyExploits() {
+    const box = $("top-myex"); if (!box) return;
+    let d; try { d = await api("/api/exploits?minutes=60"); } catch (_) { return; }
+    if (!d.exploits.length) { box.replaceChildren(); return; }
+    const row = (e) => el("div", { class: "ex-row", title: e.name + " \u00b7 " + e.ips + " attacker IP" + (e.ips === 1 ? "" : "s") },
+      el("span", { class: "ex-name" }, e.name.replace(/^CVE-\d{4}-\d+\s*/, "")), ...e.cves.slice(0, 1).map((c) => el("span", { class: "ex-cve" }, c)),
+      el("span", { class: "lg-count" }, e.count.toLocaleString() + (e.ips > 1 ? " \u00b7 " + e.ips + " IPs" : "")));
+    box.replaceChildren(el("div", { class: "lg-title lg-sep" }, "Exploits on your sensors, last hour"), ...d.exploits.slice(0, 6).map(row),
+      el("div", { class: "lg-note" }, "Real requests to your own servers, with the attacker's IP: click one in the live feed to investigate."));
+  }
+
   // most-detected exploits (Check Point names them, often with a CVE) and attacks aimed at AI software
   function renderExploits(top, ai) {
     const box = $("top-ex"); if (!box) return;
@@ -604,6 +618,7 @@
       S.cpToday = d.checkpoint_today;
       renderArcLegend();
       renderExploits(d.exploits || [], d.ai_attacks || []);
+      loadMyExploits();
       for (const f of d.flows) if (f.source === "greynoise_map") addSensor(f);
       S.recentFlows = d.flows;
       updateTop(d.flows);
@@ -997,6 +1012,7 @@
         else if (OBS_SRC.includes(ev.source)) feedPush(observedAttackRow(ev, true));
       }
       animate(ev);   // live events always animate, also during replay
+      if (ev.category === "web_exploit" || ev.category === "web_attack") { clearTimeout(S.myexTimer); S.myexTimer = setTimeout(loadMyExploits, 3000); }
       if (S.view === "map") { clearTimeout(S.mapTimer); S.mapTimer = setTimeout(loadMap, 5000); } // coalesce bursts
     };
     ws.onclose = (e) => {

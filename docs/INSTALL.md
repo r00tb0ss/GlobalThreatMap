@@ -209,6 +209,17 @@ path, missing folder, no permission), and notes skipped private addresses. Only 
 from your own network, or to your public IP from inside it (it arrives as your router's address), never shows up.
 Test from outside, e.g. a phone on mobile data.
 
+**Exploits against your web servers.** If the sensor machine runs a web server (nginx, Apache, Caddy in common/combined
+log format), add `--web-log /var/log/nginx/access.log` (repeatable; `--web-port 443` for an HTTPS site). The agent reads
+each request and reports only those that match a known exploit, with the **CVE name and the real attacker IP**, live:
+Log4Shell, Shellshock, Spring4Shell, PHPUnit, Confluence, Citrix, Fortinet, Pulse Secure, F5 BIG-IP, Ivanti, Exchange
+ProxyShell, Jenkins, WebLogic, Struts, ThinkPHP, router/camera bugs and more (about 30 signatures), plus generic
+command injection, SQL injection and path traversal. Normal requests are never sent. What is sent for a match is the
+request line (at most 140 characters), so it includes the attacker's payload and callback address, which you can look up.
+Notes: the log must show the real client address (behind a proxy, log `X-Forwarded-For`); the agent's user must be able
+to read the log (on Debian/Ubuntu: add `SupplementaryGroups=adm` to the service); matching is deliberately conservative,
+so a plain port scan or a harmless search for "wget" does not trigger it.
+
 With `--cowrie-log` the agent reports what attackers actually do in the honeypot, not just that they tried: failed logins
 (with the credentials), **accepted logins**, **commands typed**, **files downloaded or uploaded** (URL and SHA-256) and
 **tunnelling attempts**. These show in the live ticker, the Live feed and the IP panel, in their own colours, and the

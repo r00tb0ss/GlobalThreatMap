@@ -3,6 +3,8 @@
 
 Runs on ANOTHER machine (a Pi, a VPS, a honeypot box) and pushes what that machine observes to your dashboard:
   * SSH login failures and UFW firewall blocks, read from the systemd journal (read-only, via journalctl)
+  * optionally web server access logs (--web-log /var/log/nginx/access.log): requests that match a known exploit (Log4Shell,
+    Shellshock, Spring4Shell, router and VPN bugs, ...) or a generic injection/traversal attack, with the CVE and the real IP
   * optionally a Cowrie honeypot JSON log (--cowrie-log /home/cowrie/cowrie/var/log/cowrie/cowrie.json): failed
     logins, accepted logins, commands run, files downloaded/uploaded and tunnelling attempts, with their detail
 
@@ -18,6 +20,7 @@ New events are pushed within a few seconds; a heartbeat goes out every --interva
 """
 import argparse
 import calendar
+import datetime
 import ipaddress
 import json
 import os
@@ -28,9 +31,10 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
-AGENT_VERSION = "1.3"
+AGENT_VERSION = "1.4"
 MAX_BATCH = 500
 MAX_BUFFER = 5000
 MAX_JOURNAL_LINES = 5000
@@ -117,6 +121,9 @@ class CowrieTail:
     tunnel request -> proxy_abuse
     A bare connection without a login attempt is not reported (it is noise; scans without credentials)."""
 
+    LABEL = "Cowrie log"
+    HINT = "check --cowrie-log (a Docker Cowrie writes inside its volume, see INSTALL.md)"
+
     def __init__(self, path):
         self.path, self.inode, self.pos = path, None, None
         self.sessions = {}                  # Cowrie session id -> "ssh" | "telnet", learned from its connect event
@@ -127,9 +134,9 @@ class CowrieTail:
     def _status(self, problem):
         if problem != self.problem:
             if problem:
-                log(f"WARNING: Cowrie log {self.path}: {problem}. Nothing from Cowrie is sent until this is fixed.")
+                log(f"WARNING: {self.LABEL} {self.path}: {problem}. Nothing from it is sent until this is fixed.")
             elif self.problem:
-                log(f"Cowrie log {self.path} is readable again")
+                log(f"{self.LABEL} {self.path} is readable again")
             self.problem = problem
 
     def read(self):
@@ -138,7 +145,7 @@ class CowrieTail:
         except FileNotFoundError:
             parent = os.path.dirname(self.path) or "."
             self._status("not found" + ("" if os.path.isdir(parent) else f" (the folder {parent} does not exist either)")
-                         + "; check --cowrie-log (a Docker Cowrie writes inside its volume, see INSTALL.md)")
+                         + "; " + self.HINT)
             return []
         except PermissionError:
             self._status("permission denied (this user cannot reach the file; see INSTALL.md, Remote sensors)")
@@ -163,7 +170,7 @@ class CowrieTail:
             return []
         self._status(None)
         if first:
-            log(f"following Cowrie log {self.path} from its current end (earlier entries are not sent)")
+            log(f"following {self.LABEL} {self.path} from its current end (earlier entries are not sent)")
         end = data.rfind(b"\n") + 1                # only whole lines
         self.pos += end
         for line in data[:end].splitlines():
@@ -239,6 +246,131 @@ class CowrieTail:
         return {"ip": ip, "category": cat, "port": port, "proto": "tcp", "ts": ts, "detail": detail}
 
 
+
+# ---------------------------------------------------------------------------------------------------------------
+# Web exploit detection. A request is checked against signatures of exploits actively used in the wild, then against
+# generic attack classes. Patterns are deliberately specific: ordinary browsing, search queries and API calls must not
+# match. Each match is reported as "<exploit or attack> | <METHOD> <request>" with the real client IP.
+# kind "exploit" = a known vulnerability (usually with a CVE), "attack" = a generic injection/traversal class.
+SIGNATURES = [
+    # (label, regex on the URL-decoded, lower-cased text, kind, required method or None, also search UA/Referer)
+    ("CVE-2021-44228 Log4Shell", r"\$\{jndi:", "exploit", None, True),
+    ("CVE-2014-6271 Shellshock", r"\(\)\s*\{\s*:?\s*;\s*\}\s*;", "exploit", None, True),
+    ("CVE-2022-22965 Spring4Shell", r"class\.module\.classloader", "exploit", None, False),
+    ("CVE-2017-9841 PHPUnit eval-stdin", r"/vendor/phpunit/.{0,80}eval-stdin\.php", "exploit", None, False),
+    ("CVE-2021-41773 Apache path traversal", r"/(?:cgi-bin|icons)/(?:\.\./)+(?:bin/(?:ba)?sh|etc/passwd)", "exploit", None, False),
+    ("CVE-2019-19781 Citrix ADC traversal", r"/vpns?/(?:\.\./vpns/|portal/scripts/)", "exploit", None, False),
+    ("CVE-2018-13379 Fortinet SSL-VPN file read", r"/remote/fgt_lang\?lang=/?(?:\.\./)+", "exploit", None, False),
+    ("CVE-2019-11510 Pulse Secure file read", r"/dana-na/(?:\.\./)+dana/html5acc/guacamole/", "exploit", None, False),
+    ("CVE-2020-5902 F5 BIG-IP TMUI RCE", r"/tmui/login\.jsp/\.\.;/tmui/", "exploit", None, False),
+    ("CVE-2022-1388 F5 BIG-IP iControl RCE", r"/mgmt/tm/util/bash", "exploit", None, False),
+    ("CVE-2022-26134 Confluence OGNL RCE", r"\$\{.{0,60}?(?:java\.lang\.|ognl|#a=@)", "exploit", None, False),
+    ("CVE-2021-26084 Confluence OGNL injection", r"/pages/doenterpagevariables\.action", "exploit", None, False),
+    ("CVE-2023-22515 Confluence setup bypass", r"setupcomplete=false", "exploit", None, False),
+    ("CVE-2017-5638 Apache Struts OGNL RCE", r"#_?memberaccess|\(#_=.multipart/form-data", "exploit", None, True),
+    ("CVE-2018-20062 ThinkPHP RCE", r"think[\\/]+app[\\/]+invokefunction", "exploit", None, False),
+    ("CVE-2018-10561 GPON router auth bypass", r"/gponform/diag_form\?images/", "exploit", None, False),
+    ("CVE-2021-36260 Hikvision camera RCE", r"/sdk/weblanguage", "exploit", "PUT", False),
+    ("CVE-2021-34473 Exchange ProxyShell", r"/autodiscover/autodiscover\.json\?.{0,80}@.{0,80}/(?:mapi|powershell|ecp)", "exploit", None, False),
+    ("CVE-2023-46805 Ivanti Connect Secure bypass", r"/api/v1/totp/user-backup-code/(?:\.\./)+license/keys-status", "exploit", None, False),
+    ("CVE-2021-3129 Laravel Ignition RCE", r"/_ignition/execute-solution", "exploit", None, False),
+    ("CVE-2024-23897 Jenkins CLI file read", r"/cli\?remoting=false", "exploit", None, False),
+    ("CVE-2023-51467 Apache OFBiz auth bypass", r"/webtools/control/\w+\?.{0,80}requirepasswordchange=y", "exploit", None, False),
+    ("CVE-2020-14882 WebLogic console RCE", r"/console/(?:images/)?(?:\.\./)+console\.portal", "exploit", None, False),
+    ("CVE-2014-8361 Realtek SDK UPnP RCE", r"/picsdesc\.xml", "exploit", "POST", False),
+    ("CVE-2012-1823 PHP-CGI argument injection", r"auto_prepend_file|allow_url_include", "exploit", None, False),
+    ("Command injection (botnet dropper)", r"(?:[;|&`]|\$\(|\n)\s*(?:wget|curl|tftp|ftpget|busybox|chmod\s+[0-7+x]+|nc\s+-|bash\s+-[ci]|sh\s+-c|/bin/(?:ba)?sh)\b", "attack", None, False),
+    ("SQL injection attempt", r"union(?:\s|/\*.*?\*/)+(?:all(?:\s|/\*.*?\*/)+)?select|\bor\s+1\s*=\s*1\b|sleep\(\s*\d+\s*\)|information_schema|extractvalue\(|updatexml\(", "attack", None, False),
+    ("Path traversal / file read attempt", r"(?:\.\./){3,}|/etc/(?:passwd|shadow)\b|\bwin\.ini\b|\bboot\.ini\b|/proc/self/(?:environ|cmdline)", "attack", None, False),
+]
+_SIG = [(lab, re.compile(rx, re.I | re.S), kind, meth, hdr) for lab, rx, kind, meth, hdr in SIGNATURES]
+_LOOKUPS = (re.compile(r"\$\{(?:lower|upper):([^{}$]*)\}", re.I),      # ${lower:j}
+            re.compile(r"\$\{[^{}$]*?:-([^{}$]*)\}"))                    # ${::-j}, ${env:NaN:-j}
+
+
+def _decode(text, rounds=2):
+    for _ in range(rounds):
+        new = urllib.parse.unquote(text.replace("+", " "))
+        if new == text:
+            break
+        text = new
+    return text
+
+
+def _deobfuscate_lookups(text):
+    """Log4Shell hides itself as ${${lower:j}ndi:...} or ${${::-j}${::-n}di:...}: resolve the lookups."""
+    for _ in range(4):
+        new = text
+        for rx in _LOOKUPS:
+            new = rx.sub(r"\1", new)
+        if new == text:
+            break
+        text = new
+    return text
+
+
+def classify_request(method, uri, ua="", referer=""):
+    """-> (label, kind) of the first matching signature, or None."""
+    req = _decode(uri).lower()
+    hdr = (_decode(ua) + " " + _decode(referer)).lower()
+    for label, rx, kind, need, in_hdr in _SIG:
+        if need and need != method.upper():
+            continue
+        text = req + " " + hdr if in_hdr else req
+        if rx.search(text):
+            return label, kind
+        if label.endswith("Log4Shell") and rx.search(_deobfuscate_lookups(text)):   # ${${lower:j}ndi:...} and friends
+            return label, kind
+    return None
+
+
+_WEB = re.compile(r'^(\S+) \S+ \S+ \[([^\]]+)\] "([A-Za-z]+) ([^"]*?)(?: HTTP/[\d.]+)?" (\d{3}) \S+(?: "([^"]*)" "([^"]*)")?')
+_MONTH = {m: i + 1 for i, m in enumerate("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split())}
+_WEBTS = re.compile(r"(\d+)/(\w{3})/(\d{4}):(\d+):(\d+):(\d+) ([+-]\d{2})(\d{2})")
+
+
+def _web_ts(s):
+    m = _WEBTS.match(s)
+    if not m or m.group(2) not in _MONTH:
+        return int(time.time())
+    d, mon, y, hh, mm, ss, oh, om = m.groups()
+    try:
+        t = calendar.timegm((int(y), _MONTH[mon], int(d), int(hh), int(mm), int(ss)))
+    except (ValueError, OverflowError):
+        return int(time.time())
+    off = (int(oh[1:]) * 3600 + int(om) * 60) * (1 if oh[0] == "+" else -1)
+    return t - off
+
+
+class WebTail(CowrieTail):
+    """Follows a web server access log in the common/combined format (nginx, Apache, Caddy with that format) and reports
+    requests that are exploit attempts. Needs the real client address in the log (behind a proxy, log X-Forwarded-For)."""
+    LABEL = "web log"
+    HINT = "check --web-log (nginx: /var/log/nginx/access.log, Apache: /var/log/apache2/access.log)"
+
+    def __init__(self, path, port=80):
+        super().__init__(path)
+        self.port = port
+
+    def parse(self, line):
+        m = _WEB.match(line)
+        if not m:
+            return None
+        ip_s, when, method, uri, status, ref, ua = m.groups()
+        hit = classify_request(method, uri, ua or "", ref or "")
+        if not hit:
+            return None
+        label, kind = hit
+        ip = norm_ip(ip_s)
+        if not ip:                                   # an attack from a private/LAN address: count it, say so later
+            self.private += 1
+            self.private_example = ip_s[:45]
+            return None
+        shown = "".join(ch if ch.isprintable() else " " for ch in uri)[:140]
+        return {"ip": ip, "category": "web_exploit" if kind == "exploit" else "web_attack", "port": self.port,
+                "proto": "tcp", "ts": _web_ts(when), "detail": "%s | %s %s" % (label, method.upper()[:8], shown)}
+
+
 def post(url, token, events, ctx, timeout=20):
     body = json.dumps({"version": AGENT_VERSION, "events": events}).encode()
     req = urllib.request.Request(url.rstrip("/") + "/api/sensors/ingest", data=body, method="POST", headers={
@@ -271,6 +403,9 @@ def main(argv=None):
     ap.add_argument("--cafile", help="CA certificate to trust (sudo gti https cert on the dashboard)")
     ap.add_argument("--insecure", action="store_true", help="do not verify the dashboard's HTTPS certificate")
     ap.add_argument("--cowrie-log", help="also follow this Cowrie JSON log")
+    ap.add_argument("--web-log", action="append", default=[], metavar="FILE",
+                    help="also follow this web server access log (common/combined format) for exploit attempts; repeatable")
+    ap.add_argument("--web-port", type=int, default=80, help="port to report for web exploit events (80, or 443 for an HTTPS site)")
     ap.add_argument("--no-journal", action="store_true", help="do not read the systemd journal")
     ap.add_argument("--once", action="store_true", help="push one batch and exit (testing)")
     a = ap.parse_args(argv)
@@ -286,15 +421,15 @@ def main(argv=None):
     if a.url.startswith("http://") and not re.match(r"http://(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|localhost)", a.url):
         log("WARNING: plain HTTP over a non-private address sends the token unencrypted; use HTTPS")
     use_journal = not a.no_journal and shutil.which("journalctl") is not None
-    if not use_journal and not a.cowrie_log:
-        ap.error("nothing to watch: journalctl not found (or --no-journal) and no --cowrie-log given")
+    if not use_journal and not a.cowrie_log and not a.web_log:
+        ap.error("nothing to watch: journalctl not found (or --no-journal) and no --cowrie-log or --web-log given")
     ctx = ssl.create_default_context(cafile=a.cafile) if a.cafile else ssl.create_default_context()
     if a.insecure:
         ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
-    cowrie = CowrieTail(a.cowrie_log) if a.cowrie_log else None
+    tails = ([CowrieTail(a.cowrie_log)] if a.cowrie_log else []) + [WebTail(w, a.web_port) for w in a.web_log]
     cursor, buf, backoff = None, [], 0
     last_push, last_journal, next_ok = 0.0, 0.0, 0.0
-    log(f"gti-sensor-agent {AGENT_VERSION} -> {a.url} (journal: {'on' if use_journal else 'off'}, cowrie: {'on' if cowrie else 'off'})")
+    log(f"gti-sensor-agent {AGENT_VERSION} -> {a.url} (journal: {'on' if use_journal else 'off'}, cowrie: {'on' if a.cowrie_log else 'off'}, web logs: {len(a.web_log)})")
     if use_journal and not journal_readable():
         log("WARNING: this user cannot read the system journal, so SSH login failures and firewall blocks on this "
             "machine are not seen. Run the agent as root, or in the systemd-journal group (the service in "
@@ -303,12 +438,12 @@ def main(argv=None):
     while True:
         now = time.time()
         try:
-            if cowrie:
-                buf += cowrie.read()
+            for tail in tails:
+                buf += tail.read()
                 if now >= next_private_note:
-                    n, ex = cowrie.take_private()
+                    n, ex = tail.take_private()
                     if n:
-                        log(f"skipped {n} Cowrie event(s) from private/LAN addresses (e.g. {ex}); only public IPs are "
+                        log(f"skipped {n} {tail.LABEL} event(s) from private/LAN addresses (e.g. {ex}); only public IPs are "
                             "reported. Tests from your own network, or via your public IP from inside it, look like this.")
                         next_private_note = now + 600       # at most one such note every 10 minutes
             if use_journal and (a.once or now - last_journal >= JOURNAL_EVERY):

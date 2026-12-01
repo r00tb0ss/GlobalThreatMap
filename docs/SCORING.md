@@ -24,6 +24,8 @@ What your own sensors saw (local sensor and remote sensors/honeypots) is weighte
 | Logged in to a honeypot | 80 | a login was accepted |
 | Tried to tunnel through a honeypot | 75 | abusing it as a proxy |
 | SSH or Telnet brute force | 60 | a completed connection, so the source address is real |
+| Request matching a known exploit (CVE) on your web server | 80 | clear intent: it targets a specific vulnerability |
+| Generic web attack (injection, traversal) | 55 | an attack pattern, but also what some scanners send |
 | Firewall block | 40 | a single blocked packet can come from a **spoofed** source address |
 
 For one IP the evidence is combined with a noisy-OR, then scaled by recency of the newest evidence:

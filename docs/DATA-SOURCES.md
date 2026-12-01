@@ -20,6 +20,7 @@ Every record carries its source and an **observation type**:
 | abuse.ch ThreatFox | third-party report: malware C2 and payload servers (IP:port, malware family), last 7 days, confidence 50% or more | **yes**, free Auth-Key from auth.abuse.ch (starts off; switches on when you save a key) | 1 h | dots, IP detail |
 | Local sensor (this host) | direct observation: SSH auth failures, UFW blocks from the systemd journal | no | 1 min | dots + arcs to your location |
 | GreyNoise global sensor network | sensor-network observation, attacker area to GreyNoise sensor, MITRE tactic | no | 1 min | arcs + sensor diamonds |
+| Remote sensors, web logs (yours) | exploit attempts against your own web servers: the CVE and exact attacker IP, from nginx/Apache access logs read by the sensor agent (`--web-log`); generic injection/traversal as a lower category | no | live (seconds) | dots, arcs to the sensor, "Exploits on your sensors" list |
 | Remote sensors (yours) | direct observation by your other machines: SSH auth failures, firewall blocks, and from a Cowrie honeypot log: logins (tried and accepted, with credentials), commands, file downloads/uploads, tunnelling attempts | no (per-sensor token) | pushed every ~30 s | dots + arcs to each sensor |
 | Check Point ThreatCloud live map | vendor telemetry: attack name (often with CVE), type, source and target region | no | live stream | arcs |
 | Radware live threat map | vendor telemetry: attack type, source and target country (playback, see below) | no | 1 min | arcs, or pulses when no target |

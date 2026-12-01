@@ -485,6 +485,23 @@ def create_app(cfg=None, fetcher=None, journal_reader=None, stream_opener=None, 
                         "No attacker IP addresses are provided by these sources. Radware times are playback times.",
                 "unhealthy_sources": stale_info()}
 
+    @app.get("/api/exploits")
+    def my_exploits(minutes: int = 60, s=Depends(current)):
+        """Exploits and web attacks that hit your own sensors, by name (the text before ' | ' in the event detail),
+        with exact attacker counts. Complements the vendor feed's area-level list."""
+        minutes = max(1, min(minutes, 7 * 24 * 60))
+        since = now() - minutes * 60
+        with db.conn() as c:
+            rows = c.execute(
+                """SELECT CASE WHEN instr(e.detail, ' | ') > 0 THEN substr(e.detail, 1, instr(e.detail, ' | ') - 1) ELSE e.detail END AS name,
+                          e.category, COUNT(*) AS n, COUNT(DISTINCT e.ip) AS ips, MAX(e.ts) AS last_seen
+                   FROM events e JOIN sources s ON s.id = e.source
+                   WHERE s.enabled = 1 AND e.ts >= ? AND e.category IN ('web_exploit', 'web_attack') AND e.detail IS NOT NULL
+                   GROUP BY 1, 2 ORDER BY (e.category = 'web_exploit') DESC, n DESC LIMIT 25""", (since,)).fetchall()
+        return {"minutes": minutes, "exploits": [
+            {"name": r["name"], "category": r["category"], "count": r["n"], "ips": r["ips"], "last_seen": r["last_seen"],
+             "cves": intel.cves(r["name"])} for r in rows]}
+
     @app.get("/api/ip/{ip}")
     def ip_detail(ip: str, s=Depends(current)):
         try:
