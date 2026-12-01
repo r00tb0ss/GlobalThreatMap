@@ -119,7 +119,7 @@ def map_selection(items, limit):
     own = {}
     for i, a in enumerate(items):
         if len(a["sources"]) == 1:
-            own.setdefault(a["sources"][0], []).append(i)
+            own.setdefault(next(iter(a["sources"])), []).append(i)   # a set in aggregate(), a list in tests
     reserve = (limit // 2) // max(1, len(own))
     chosen = set()
     for idx in own.values():

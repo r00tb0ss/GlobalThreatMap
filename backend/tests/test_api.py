@@ -172,6 +172,6 @@ def test_map_gives_every_source_a_share_when_capped():
     assert map_selection(items, 20) == items                    # under the cap nothing changes
     assert [a["ip"] for a in map_selection(items, 1)] == ["c0"]   # tiny cap: by score only
     # IPs on both lists score higher; they must not use up DShield's share, or its own IPs would still be missing
-    both = [{"ip": f"x{i}", "sources": ["cins", "dshield"], "score": 70} for i in range(3)] + items
+    both = [{"ip": f"x{i}", "sources": {"cins", "dshield"}, "score": 70} for i in range(3)] + items
     got = [a["ip"] for a in map_selection(both, 8)]
     assert got == ["x0", "x1", "x2", "c0", "c1", "c2", "d0", "d1"]
