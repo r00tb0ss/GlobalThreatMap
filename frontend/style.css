@@ -75,6 +75,9 @@ label.lg-toggle { flex-direction: row; margin: 4px 0 0; cursor: pointer; }
 .top-panel { width: 230px; }
 /* keep clear of the ticker in the bottom-right corner: scroll instead of running underneath it */
 .top-panel[open] { max-height: calc(100vh - 500px); min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+/* the legend grows upwards from the bottom-left corner: stop below the zoom buttons and the Layers button (top left)
+   and scroll instead of covering them */
+.leaflet-bottom.leaflet-left .legend[open] { max-height: calc(100vh - 300px); min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .top-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pulse-late::before, .pulse-late::after { animation-delay: 1.2s; opacity: 0; }
 .ticker { width: 300px; }

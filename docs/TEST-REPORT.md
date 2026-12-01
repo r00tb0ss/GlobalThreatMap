@@ -1,4 +1,4 @@
-# Test report: Global Threat Intelligence Platform 1.8.1
+# Test report: Global Threat Intelligence Platform 1.9.0
 
 Date: 2026-11-18. Tested application version: **1.2.0** (release archives in `dist/`, checksums in `dist/SHA256SUMS`).
 1.1.0 added the Check Point and Radware arc sources; 1.2.0 adds the "What this IP is doing" panel, host details (reverse DNS, network blocks, neighbours), blocklist.de
@@ -39,7 +39,7 @@ fresh), and there is no real network interface or router in front of it.
 What *was* verified for ARM64: `pip download --only-binary --platform manylinux2014_aarch64` resolved every dependency for
 CPython 3.11, 3.12, 3.13 and (since 1.2.1) 3.14 (no source builds needed), and those wheels are bundled in the offline package.
 
-## Automated tests: 133 passed, 1 skipped, 0 failed (1.8.1)
+## Automated tests: 149 passed, 1 skipped, 0 failed (1.9.0)
 
 Run on Windows/Python 3.13 and on Ubuntu 26.04/Python 3.14 (1.2.1); 1.2.0 also on Ubuntu 24.04/Python 3.12.
 
@@ -111,6 +111,25 @@ no third-party URLs, vendored-file integrity. `shellcheck -S warning` is clean o
     replay). They now load at start and refresh every minute.
 21. Replay was on by default and labelled "last 24h", but replayed arcs only covered the last hour and looped. Live
     is now the default; replay is labelled as a loop of recorded data with its real time ranges.
+
+## 1.9.0: scoring, DShield / ThreatFox, web-exploit detection (agent 1.4), Layers panel
+
+End to end on Ubuntu 26.04.1, 2026-12-01, agents run as systemd services like a real sensor. One bug found and fixed
+before release: on screens up to about 1080p the map legend (bottom left) covered the new Layers button and the zoom
+buttons, so Layers could not be opened. The legend now stops below them and scrolls.
+
+| Check | Result |
+|---|---|
+| Published v1.8.1 with agent 1.3 sending, updated to 1.9.0 through the dashboard upload | PASS: schema unchanged (7), earlier events kept |
+| Old agent 1.3 against 1.9.0 | PASS: still accepted (Telnet event, port 23) |
+| DShield: on by default, no key; live fetch from isc.sans.edu | PASS: 2000 IPs kept, no error, no zero-padded addresses |
+| ThreatFox: off, needs a key; enabling without a key | PASS: refused with a clear message (no live key available, so the fetch itself is covered by unit tests only) |
+| Agent 1.4 `--web-log` on a combined-format log, `--web-port 443` | PASS: obfuscated Log4Shell (`${${lower:j}ndi:`), Shellshock in the User-Agent, PHPUnit eval-stdin, UNION SELECT (generic SQL injection) reported with CVE and "over HTTPS" |
+| Normal requests (a search containing "select a union", an API call, a static file), a LAN source, a garbage line | PASS: not reported |
+| `/api/exploits` | PASS: known exploits first, CVE extracted; 401 without login |
+| Scoring: malware download + login + exploit seen by one sensor | PASS: 97, one witness (strongest counted in full, the rest at 25%) |
+| Layers panel in the browser (1024x768) | PASS after the fix: opens, folds the legend away, hiding a source updates "N hidden by Layers"; no console errors |
+| Agent and server logs | PASS: no warnings, no tracebacks |
 
 ## 1.8.1: Telnet told apart from SSH (sensor agent 1.3)
 
