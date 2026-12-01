@@ -48,7 +48,11 @@
         <option value="reported_attacker">Reported attacker</option>
         <option value="compromised_host">Compromised host</option>
         <option value="ssh_bruteforce">SSH brute force (observed)</option>
-        <option value="blocked_connection">Firewall block (observed)</option></select>
+        <option value="blocked_connection">Firewall block (observed)</option>
+        <option value="honeypot_access">Logged in to a honeypot (observed)</option>
+        <option value="honeypot_command">Ran commands on a honeypot (observed)</option>
+        <option value="malware_download">Downloaded malware to a honeypot (observed)</option>
+        <option value="proxy_abuse">Tried to tunnel through a honeypot (observed)</option></select>
       <label class="inline">Min score <input id="m-min" type="number" min="0" max="100" value="0"></label>
       <button id="m-full" class="ghost" title="Fullscreen">Fullscreen</button>
       <span id="m-count" class="muted"></span>

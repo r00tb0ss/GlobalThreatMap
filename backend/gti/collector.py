@@ -12,7 +12,7 @@ from .db import now
 
 SENSOR_ACTIVE_WINDOW = 7 * 86400   # an observed attacker stays "active" on the map for 7 days after its last hit
 EV_COLS = ("id", "ts", "ip", "source", "category", "malware", "observation_type", "country", "lat", "lon", "port", "proto",
-           "sensor_id")
+           "sensor_id", "detail")
 
 log = logging.getLogger("gti.collector")
 RETRY_AFTER_FAILURE = 900
@@ -39,7 +39,8 @@ def default_fetcher(feed_id, api_key):
 def with_activity(ev, tags=None):
     """Add the feed's one-line description (same wording as GET /api/events)."""
     ev["tags"] = [t for t in (tags or "").split(",") if t]
-    ev["doing"] = intel.short_activity(ev["source"], ev["category"], ev.get("malware"), ev.get("port"), ev["tags"])
+    ev["doing"] = intel.short_activity(ev["source"], ev["category"], ev.get("malware"), ev.get("port"), ev["tags"],
+                                       ev.get("detail"))
     return ev
 
 
@@ -97,17 +98,21 @@ class Collector:
         return self._store_observations(fid, recs, t0, sensor_id=sensor_id)
 
     def _store_observations(self, fid, recs, t0, new_cursor=None, sensor_id=None):
-        # aggregate: hits per (ip, category); one live event per (ip, category, port) per run
-        agg, ev_keys = {}, set()
+        # aggregate: hits per (ip, category); one live event per (ip, category, port) per run, except that
+        # honeypot actions (a command, a download) with different details are separate events
+        agg, groups = {}, {}
         for r in recs:
             k = (r["ip"], r["category"])
             a = agg.setdefault(k, {"n": 0, "ts": 0, "port": r.get("port")})
             a["n"] += 1
             a["ts"] = max(a["ts"], r["ts"])
-            ek = (r["ip"], r["category"], r.get("port"))
-            if ek not in ev_keys:
-                ev_keys.add(ek)
-                r["_ev"] = True
+            gk = (r["ip"], r["category"], r.get("port"), r.get("detail") if r["category"] in SENSOR.DETAIL_UNIQUE else None)
+            g = groups.get(gk)
+            if g is None:
+                groups[gk] = {"r": r, "n": 1, "ts": r["ts"]}
+            else:
+                g["n"] += 1
+                g["ts"] = max(g["ts"], r["ts"])
         events = []
         with self.db.tx() as c:
             for (ip, cat), a in agg.items():
@@ -123,14 +128,18 @@ class Collector:
                                  country,city,lat,lon,asn,org) VALUES(?,?,?,?,?,?,1,?,?,?,?,?,?,?)""",
                               (ip, fid, cat, a["port"], ts, ts, a["n"], g["country"], g["city"], g["lat"], g["lon"],
                                g["asn"], g["org"]))
-            for r in recs:
-                if not r.get("_ev") or len(events) >= self.cfg.max_events_per_run:
-                    continue
+            for grp in groups.values():
+                if len(events) >= self.cfg.max_events_per_run:
+                    break
+                r, n = grp["r"], grp["n"]
                 g = self.geo.lookup(r["ip"])
-                e = (r["ts"] or t0, r["ip"], fid, r["category"], None, SENSOR.OBSERVATION_TYPE,
-                     g["country"], g["lat"], g["lon"], r.get("port"), r.get("proto"), sensor_id)
-                cur = c.execute("""INSERT INTO events(ts,ip,source,category,malware,observation_type,country,lat,lon,port,proto,sensor_id)
-                                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""", e)
+                detail = r.get("detail")
+                if detail and n > 1:
+                    detail += f" (+{n - 1} more)" if r["category"] not in SENSOR.DETAIL_UNIQUE else f" (x{n})"
+                e = (grp["ts"] or t0, r["ip"], fid, r["category"], None, SENSOR.OBSERVATION_TYPE,
+                     g["country"], g["lat"], g["lon"], r.get("port"), r.get("proto"), sensor_id, detail)
+                cur = c.execute("""INSERT INTO events(ts,ip,source,category,malware,observation_type,country,lat,lon,port,proto,sensor_id,detail)
+                                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""", e)
                 events.append((cur.lastrowid,) + e)
             c.execute("UPDATE indicators SET active=0 WHERE source=? AND last_seen<?", (fid, t0 - SENSOR_ACTIVE_WINDOW))
             if new_cursor:

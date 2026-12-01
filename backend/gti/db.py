@@ -73,6 +73,10 @@ MIGRATIONS = [
       events_total INTEGER NOT NULL DEFAULT 0);
     ALTER TABLE events ADD COLUMN sensor_id TEXT;
     """,
+    # 7: what a sensor saw in detail (credentials tried, command run, file downloaded) - attacker-controlled text
+    """
+    ALTER TABLE events ADD COLUMN detail TEXT;
+    """,
 ]
 
 

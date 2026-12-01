@@ -416,7 +416,7 @@ def create_app(cfg=None, fetcher=None, journal_reader=None, stream_opener=None, 
             rows = [dict(r) for r in c.execute(sql, args)]
         for r in rows:
             r["tags"] = [t for t in (r["tags"] or "").split(",") if t]
-            r["doing"] = intel.short_activity(r["source"], r["category"], r["malware"], r["port"], r["tags"])
+            r["doing"] = intel.short_activity(r["source"], r["category"], r["malware"], r["port"], r["tags"], r.get("detail"))
         return {"events": rows, "unhealthy_sources": stale_info()}
 
     def flows_enabled():
@@ -506,9 +506,9 @@ def create_app(cfg=None, fetcher=None, journal_reader=None, stream_opener=None, 
         reported = any(r["observation_type"] != "direct_observation" for r in rows)
         notes = []
         if observed:
-            notes.append("Observed: this IP sent traffic to this host that was logged as an attack attempt "
-                         "(SSH login failure or firewall block). Source IPs can be spoofed for UDP and may belong "
-                         "to compromised machines rather than the attacker behind them.")
+            notes.append("Observed: this IP sent traffic to this host or one of your sensors that was logged as an attack "
+                         "attempt (SSH login failure, firewall block, or activity on a honeypot). Source IPs can be "
+                         "spoofed for UDP and may belong to compromised machines rather than the attacker behind them.")
         if reported:
             notes.append("Reported: third-party listings. They do not prove this IP performed any specific attack.")
         return {"ip": norm, "geo": g, "score": sc, "observed": observed,

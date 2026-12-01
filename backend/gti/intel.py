@@ -164,6 +164,17 @@ def activity(indicators, events):
             ports = sorted({e["port"] for e in events if e.get("source") == src and e.get("port")} |
                            ({r["port"]} if r.get("port") else set()))
             me = "one of your remote sensors" if src == "remote_sensors" else "this machine"
+            if r["category"] in HONEYPOT_LONG:
+                seen, shown = set(), []
+                for e in events:
+                    d = e.get("detail")
+                    if e.get("source") == src and e.get("category") == r["category"] and d and d not in seen:
+                        seen.add(d)
+                        shown.append(d)
+                text = HONEYPOT_LONG[r["category"]].format(n=r.get("hits", 1)) + (
+                    " Recent: " + "; ".join(shown[:5]) + "." if shown else "")
+                out.append({"what": text, "source": src, "observation_type": obs, "kind": "observed", "ports": []})
+                continue
             if r["category"] == "ssh_bruteforce":
                 text = f"Tried to log in to {me} over SSH and failed {r.get('hits', 1)} time(s)."
             else:
@@ -186,20 +197,36 @@ def activity(indicators, events):
     return out
 
 
+HONEYPOT_SHORT = {
+    "honeypot_access": "Got in to a honeypot (login accepted)",
+    "honeypot_command": "Ran on a honeypot",
+    "malware_download": "Downloaded to a honeypot",
+    "proxy_abuse": "Tried to tunnel traffic through a honeypot",
+}
+HONEYPOT_LONG = {
+    "honeypot_access": "Logged in to a honeypot of yours {n} time(s): the honeypot accepts any plausible login, so this IP now believes it has a shell.",
+    "honeypot_command": "Ran {n} command(s) inside a honeypot of yours, the step after breaking in.",
+    "malware_download": "Downloaded or uploaded {n} file(s) in a honeypot of yours, typically malware or a bot installer.",
+    "proxy_abuse": "Tried {n} time(s) to use a honeypot of yours as a proxy to reach other hosts.",
+}
+
+
 TAG_SHORT = {"ssh": "SSH logins", "mail": "mail servers", "imap": "mailbox logins", "apache": "web servers",
              "bruteforcelogin": "website logins", "ftp": "FTP", "sip": "VoIP phone systems", "bots": "spam bot",
              "strongips": "persistent attacker"}
 
 
-def short_activity(source, category, malware=None, port=None, tags=None):
+def short_activity(source, category, malware=None, port=None, tags=None, detail=None):
     """One line for feed tables: what this listing says the IP does (same evidence as the IP panel)."""
     tags = [t for t in (tags or []) if t in TAG_SHORT]
     svc = (PORT_SERVICES.get(int(port)) or (None,))[0] if port else None
     if category == "botnet_c2":
         return f"Botnet C2 server{' for ' + malware if malware else ''}{f' (port {port})' if port else ''}"
     me = "one of your sensors" if source == "remote_sensors" else "this machine"
+    if category in HONEYPOT_SHORT:
+        return HONEYPOT_SHORT[category] + (": " + detail if detail else "")
     if category == "ssh_bruteforce":
-        return f"SSH password guessing against {me}"
+        return f"SSH password guessing against {me}" + (f" ({detail})" if detail else "")
     if category == "blocked_connection":
         return f"Blocked connection to {me}" + (f" on port {port} ({svc})" if svc else f" on port {port}" if port else "")
     if category == "compromised_host":

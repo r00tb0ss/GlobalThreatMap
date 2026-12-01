@@ -3,7 +3,8 @@
 
 Runs on ANOTHER machine (a Pi, a VPS, a honeypot box) and pushes what that machine observes to your dashboard:
   * SSH login failures and UFW firewall blocks, read from the systemd journal (read-only, via journalctl)
-  * optionally a Cowrie honeypot JSON log (--cowrie-log /home/cowrie/cowrie/var/log/cowrie/cowrie.json)
+  * optionally a Cowrie honeypot JSON log (--cowrie-log /home/cowrie/cowrie/var/log/cowrie/cowrie.json): failed
+    logins, accepted logins, commands run, files downloaded/uploaded and tunnelling attempts, with their detail
 
 Create the sensor in the dashboard (Settings > Sensors) to get its token, then:
 
@@ -11,9 +12,12 @@ Create the sensor in the dashboard (Settings > Sensors) to get its token, then:
 
 Use --cafile root.crt if the dashboard uses the self-signed HTTPS certificate (sudo gti https cert), or
 --insecure to skip verification on a trusted LAN. The token can also come from GTI_SENSOR_TOKEN or --token-file.
-Only globally-routable source IPs are reported. Nothing is sent except: attacker IP, category, port, protocol, time.
+Only globally-routable source IPs are reported. Nothing is sent except: attacker IP, category, port, protocol, time and,
+for honeypot events, the attacker's own input (credentials tried, command, URL/hash of a download), at most 200 characters.
+New events are pushed within a few seconds; a heartbeat goes out every --interval seconds.
 """
 import argparse
+import calendar
 import ipaddress
 import json
 import os
@@ -26,10 +30,12 @@ import time
 import urllib.error
 import urllib.request
 
-AGENT_VERSION = "1.0"
+AGENT_VERSION = "1.1"
 MAX_BATCH = 500
 MAX_BUFFER = 5000
 MAX_JOURNAL_LINES = 5000
+PUSH_GAP = 3            # seconds: pushes are at least this far apart (the server allows 120 per minute)
+JOURNAL_EVERY = 10      # seconds between journal reads (the Cowrie log is checked every second)
 
 _SSH = re.compile(
     r"(?:Failed (?:password|publickey|keyboard-interactive/pam)|Invalid user|authentication failure"
@@ -105,8 +111,11 @@ def read_journal(cursor):
 
 
 class CowrieTail:
-    """Follows a Cowrie JSON-lines log: login attempts and connections become SSH brute-force observations."""
-    EVENTS = ("cowrie.login.failed", "cowrie.login.success", "cowrie.session.connect")
+    """Follows a Cowrie JSON-lines log and turns what attackers do into observations:
+    failed login -> ssh_bruteforce (credentials as detail)      accepted login -> honeypot_access
+    command typed -> honeypot_command                            file download/upload -> malware_download
+    tunnel request -> proxy_abuse
+    A bare connection without a login attempt is not reported (it is noise; scans without credentials)."""
 
     def __init__(self, path):
         self.path, self.inode, self.pos = path, None, None
@@ -131,25 +140,45 @@ class CowrieTail:
                 recs.append(r)
         return recs
 
+    @staticmethod
+    def _s(j, key, limit=200):
+        v = j.get(key)
+        return v[:limit] if isinstance(v, str) else None
+
     def parse(self, line):
         try:
             j = json.loads(line)
         except ValueError:
             return None
-        if not isinstance(j, dict) or j.get("eventid") not in self.EVENTS:
+        if not isinstance(j, dict):
             return None
+        ev = j.get("eventid")
         ip = norm_ip(str(j.get("src_ip", "")))
-        if not ip:
+        if not ip or not isinstance(ev, str):
             return None
-        port = j.get("dst_port")
-        port = port if isinstance(port, int) and 0 < port < 65536 else 22
+        s = self._s
+        cat, detail = None, None
+        if ev == "cowrie.login.failed" or ev == "cowrie.login.success":
+            cat = "ssh_bruteforce" if ev.endswith("failed") else "honeypot_access"
+            detail = "%s / %s" % (s(j, "username", 60) or "?", s(j, "password", 100) or "?")
+        elif ev == "cowrie.command.input":
+            cat, detail = "honeypot_command", s(j, "input")
+        elif ev.startswith("cowrie.session.file_download") or ev == "cowrie.session.file_upload":
+            cat = "malware_download"
+            what = s(j, "url", 120) or s(j, "filename", 120) or s(j, "outfile", 120) or "file"
+            sha = s(j, "shasum", 64)
+            detail = what + (" sha256:" + sha if sha else "") + (" (failed)" if ev.endswith(".failed") else "")
+        elif ev in ("cowrie.direct-tcpip.request", "cowrie.direct-tcpip.data"):
+            cat, detail = "proxy_abuse", "%s:%s" % (s(j, "dst_ip", 60) or "?", j.get("dst_port") if isinstance(j.get("dst_port"), int) else "?")
+        if not cat or not detail:
+            return None
         ts = int(time.time())
         try:
-            ts = int(time.mktime(time.strptime(j["timestamp"][:19], "%Y-%m-%dT%H:%M:%S")) - time.timezone) \
-                if isinstance(j.get("timestamp"), str) else ts
+            if isinstance(j.get("timestamp"), str):
+                ts = int(calendar.timegm(time.strptime(j["timestamp"][:19], "%Y-%m-%dT%H:%M:%S")))
         except (ValueError, OverflowError):
             pass
-        return {"ip": ip, "category": "ssh_bruteforce", "port": port, "proto": "tcp", "ts": ts}
+        return {"ip": ip, "category": cat, "port": None, "proto": "tcp", "ts": ts, "detail": detail}
 
 
 def post(url, token, events, ctx, timeout=20):
@@ -169,7 +198,7 @@ def main(argv=None):
     ap.add_argument("--url", required=True, help="dashboard address, e.g. https://192.168.1.50 or http://192.168.1.50:8080")
     ap.add_argument("--token", help="sensor token from Settings > Sensors (or env GTI_SENSOR_TOKEN)")
     ap.add_argument("--token-file", help="read the token from this file (keeps it out of the process list)")
-    ap.add_argument("--interval", type=int, default=30, help="seconds between pushes (default 30; also the heartbeat)")
+    ap.add_argument("--interval", type=int, default=30, help="heartbeat interval in seconds (default 30); new events are pushed within seconds")
     ap.add_argument("--cafile", help="CA certificate to trust (sudo gti https cert on the dashboard)")
     ap.add_argument("--insecure", action="store_true", help="do not verify the dashboard's HTTPS certificate")
     ap.add_argument("--cowrie-log", help="also follow this Cowrie JSON log")
@@ -195,40 +224,48 @@ def main(argv=None):
         ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
     cowrie = CowrieTail(a.cowrie_log) if a.cowrie_log else None
     cursor, buf, backoff = None, [], 0
+    last_push, last_journal, next_ok = 0.0, 0.0, 0.0
     log(f"gti-sensor-agent {AGENT_VERSION} -> {a.url} (journal: {'on' if use_journal else 'off'}, cowrie: {'on' if cowrie else 'off'})")
     while True:
+        now = time.time()
         try:
-            if use_journal:
-                recs, cursor = read_journal(cursor)
-                buf += recs
             if cowrie:
                 buf += cowrie.read()
+            if use_journal and (a.once or now - last_journal >= JOURNAL_EVERY):
+                recs, cursor = read_journal(cursor)
+                buf += recs
+                last_journal = now
         except Exception as e:                                     # keep running: logs may be briefly unreadable
             log(f"read error: {e}")
         buf = buf[-MAX_BUFFER:]
-        try:
-            batch = buf[:MAX_BATCH]
-            res = post(a.url, token, batch, ctx)
-            buf = buf[len(batch):]
-            backoff = 0
-            if batch:
-                log(f"sent {len(batch)} (accepted {res.get('accepted')}, rejected {res.get('rejected')})")
-        except urllib.error.HTTPError as e:
-            detail = ""
+        # push when there is something new (at most every PUSH_GAP s), and as a heartbeat every --interval s
+        due = (buf and now - last_push >= PUSH_GAP) or now - last_push >= a.interval or a.once
+        if due and now >= next_ok:
             try:
-                detail = json.loads(e.read(2000)).get("detail", "")
-            except Exception:
-                pass
-            log(f"dashboard refused the push: HTTP {e.code} {detail}")
-            if e.code in (400, 413):
-                buf = buf[MAX_BATCH:]                                # never retry a batch the server will not accept
-            backoff = min(300, max(60, backoff * 2)) if e.code in (401, 403, 409, 429) else min(300, max(5, backoff * 2))
-        except Exception as e:
-            log(f"cannot reach the dashboard: {e}")
-            backoff = min(300, max(5, backoff * 2))
+                batch = buf[:MAX_BATCH]
+                res = post(a.url, token, batch, ctx)
+                buf = buf[len(batch):]
+                backoff, last_push = 0, now
+                if batch:
+                    log(f"sent {len(batch)} (accepted {res.get('accepted')}, rejected {res.get('rejected')})")
+            except urllib.error.HTTPError as e:
+                detail = ""
+                try:
+                    detail = json.loads(e.read(2000)).get("detail", "")
+                except Exception:
+                    pass
+                log(f"dashboard refused the push: HTTP {e.code} {detail}")
+                if e.code in (400, 413):
+                    buf = buf[MAX_BATCH:]                            # never retry a batch the server will not accept
+                backoff = min(300, max(60, backoff * 2)) if e.code in (401, 403, 409, 429) else min(300, max(5, backoff * 2))
+                next_ok = now + backoff
+            except Exception as e:
+                log(f"cannot reach the dashboard: {e}")
+                backoff = min(300, max(5, backoff * 2))
+                next_ok = now + backoff
         if a.once:
             return 0
-        time.sleep(max(a.interval, backoff))
+        time.sleep(1)
 
 
 if __name__ == "__main__":

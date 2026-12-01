@@ -287,6 +287,10 @@ CATEGORIES = {   # id -> (label, observation type it comes from)
     "compromised_host": "Compromised host",
     "ssh_bruteforce": "SSH brute force (observed)",
     "blocked_connection": "Firewall block (observed)",
+    "honeypot_access": "Logged in to a honeypot (observed)",
+    "honeypot_command": "Ran commands on a honeypot (observed)",
+    "malware_download": "Downloaded malware to a honeypot (observed)",
+    "proxy_abuse": "Tried to tunnel through a honeypot (observed)",
 }
 
 

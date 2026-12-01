@@ -173,7 +173,13 @@ SupplementaryGroups=systemd-journal
 WantedBy=multi-user.target
 ```
 
-What the agent sends: attacker IP, category (SSH failure or firewall block), port, protocol and time. Only globally
+With `--cowrie-log` the agent reports what attackers actually do in the honeypot, not just that they tried: failed logins
+(with the credentials), **accepted logins**, **commands typed**, **files downloaded or uploaded** (URL and SHA-256) and
+**tunnelling attempts**. These show in the live ticker, the Live feed and the IP panel, in their own colours, and the
+map filter can show only one kind. New events reach the dashboard within a few seconds.
+
+What the agent sends: attacker IP, category (SSH failure, firewall block, or a honeypot action), port, protocol, time and,
+for honeypot actions, the attacker's own input (at most 200 characters, shown as plain text). Only globally
 routable IPs are sent; the dashboard re-checks everything. It sends a heartbeat every 30 s, so the Sensors tab shows
 Online/Offline. Revoke a sensor with **Delete** or **New token**. Use HTTPS (above) when the sensor is not on your
 LAN: over plain HTTP the token travels unencrypted. The sensor needs to reach the dashboard's port (443 with HTTPS,
