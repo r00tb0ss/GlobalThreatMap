@@ -1,4 +1,4 @@
-# Test report: Global Threat Intelligence Platform 1.7.1
+# Test report: Global Threat Intelligence Platform 1.7.4
 
 Date: 2026-11-18. Tested application version: **1.2.0** (release archives in `dist/`, checksums in `dist/SHA256SUMS`).
 1.1.0 added the Check Point and Radware arc sources; 1.2.0 adds the "What this IP is doing" panel, host details (reverse DNS, network blocks, neighbours), blocklist.de
@@ -39,7 +39,7 @@ fresh), and there is no real network interface or router in front of it.
 What *was* verified for ARM64: `pip download --only-binary --platform manylinux2014_aarch64` resolved every dependency for
 CPython 3.11, 3.12, 3.13 and (since 1.2.1) 3.14 (no source builds needed), and those wheels are bundled in the offline package.
 
-## Automated tests: 124 passed, 0 failed (1.7.1)
+## Automated tests: 128 passed, 1 skipped, 0 failed (1.7.4)
 
 Run on Windows/Python 3.13 and on Ubuntu 26.04/Python 3.14 (1.2.1); 1.2.0 also on Ubuntu 24.04/Python 3.12.
 
@@ -111,6 +111,52 @@ no third-party URLs, vendored-file integrity. `shellcheck -S warning` is clean o
     replay). They now load at start and refresh every minute.
 21. Replay was on by default and labelled "last 24h", but replayed arcs only covered the last hour and looped. Live
     is now the default; replay is labelled as a loop of recorded data with its real time ranges.
+
+## 1.7.4: sensor agent 1.1 warnings, working sensor service example
+
+Prompted by a real sensor setup: Cowrie ran in Docker, and the agent was given a `--cowrie-log` path that did not
+exist. The sensor showed Online with 0 events and nothing in its log. The documented service example also could not
+work: `DynamicUser` with `--token-file` on a root-only file.
+
+The skipped unit test is the permission-denied check, which cannot fail as root. It was run by hand as a normal user
+(below).
+
+End to end on Ubuntu 26.04.1, 2026-11-30. The agent ran as a systemd service exactly as INSTALL.md now describes:
+`DynamicUser`, `LoadCredential`, `SupplementaryGroups=systemd-journal`, `ProtectSystem=strict`.
+
+| Test | Result |
+|---|---|
+| Fresh install; the dashboard serves agent 1.1 | **Pass** |
+| Token via `LoadCredential` from a root-only file | **Pass**: accepted, no 401 |
+| Wrong `--cowrie-log` path | **Pass**: one `WARNING` naming the path and the missing folder, not repeated every cycle |
+| No false "cannot read the system journal" warning in the `systemd-journal` group | **Pass** |
+| Cowrie log in a root-only folder (like `/var/lib/docker`), given read-only with `BindReadOnlyPaths` | **Pass**: followed, public event sent and accepted |
+| Two events from `192.168.0.1` (a test through the router) | **Pass**: not sent, one "skipped 2 … private/LAN" note |
+| Log removed while running, then restored | **Pass**: warning, then "readable again" |
+| Agent run as a normal user without the journal group | **Pass**: journal warning |
+| As a normal user: Cowrie folder it cannot enter / file it cannot read | **Pass**: one "permission denied" warning each |
+
+## 1.7.3: CA download, HTTPS-aware sensor setup (1.7.2), HTTPS config refresh on update
+
+1.7.2 was on `main` but never released. Testing it found one bug:
+
+**Bug: updates never applied the new HTTPS config.** `update.sh` regenerated the Caddyfile while the dashboard was
+still stopped, so the health check through Caddy always failed and the previous Caddyfile was restored. HTTPS kept
+working, but without the new `/gti-ca.crt` route. **Fix:** the refresh now runs after the dashboard is healthy. A
+packaging test checks the order.
+
+End to end on Ubuntu 26.04.1 (Python 3.14.4), 2026-11-30:
+
+| Test | Result |
+|---|---|
+| Install the published v1.7.1 with `--https`, update to 1.7.3 with `gti update` | **Pass** |
+| Caddyfile refreshed by the update (`/gti-ca.crt` route, `skip_install_trust`) | **Pass** (failed on 1.7.2) |
+| Dashboard port still local-only after the update | **Pass** |
+| `/gti-ca.crt` equals `gti https cert --pem`, served as `application/x-x509-ca-cert` | **Pass** |
+| The downloaded CA verifies the dashboard without `-k` | **Pass** |
+| CA or certificate private keys over HTTPS: 8 paths tried, including traversal and encoded slashes | **Pass**: never served |
+| Caddy "failed to install root certificate" error after restarting with the 1.7.3 config | **Pass**: none |
+| Sensor added over HTTPS; agent downloaded and run with `--cafile` (verified); Cowrie event pushed | **Pass** |
 
 ## 1.7.1: security fixes, HTTPS (1.6.0), remote sensors (1.7.0)
 

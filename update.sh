@@ -157,14 +157,15 @@ step_ok "$(ADMIN_RELEASE="$NEW_REL" admin_root version)"
 step "Updating services"
 PROFILE="unchanged"; install_units "$NEW_REL" "512M"
 run systemctl enable --now "${ACTIVATE_UNITS[@]}"   # units added by newer releases (e.g. auto-update)
-# built-in HTTPS: pick up Caddyfile changes of the new release (never fatal: plain HTTPS keeps running as before)
-if https_enabled; then refresh_https_config || true; fi
 step_ok
 
 step "Starting and health-checking"
 run start_service start || die "Service failed to start."
 wait_healthy "$PORT" 90 || die "New version did not become healthy (crashed or no response within 90 s)."
 ADMIN_RELEASE="$NEW_REL" admin health-db >>"$LOG_FILE" 2>&1 || die "Database health check failed."
+# built-in HTTPS: pick up Caddyfile changes of the new release. Only now: its check goes through Caddy to the
+# dashboard, which is stopped until this step. Never fatal: on failure the previous Caddyfile is kept.
+if https_enabled; then refresh_https_config || true; fi
 step_ok
 
 step "Cleaning up"

@@ -257,3 +257,59 @@ def test_local_sensor_events_unchanged_by_detail_column(make_app):
     app.state.collector.run_source("local_sensor")
     with app.state.db.conn() as cx:
         assert cx.execute("SELECT COUNT(*) FROM events WHERE detail IS NOT NULL").fetchone()[0] == 0
+
+
+def test_agent_warns_once_about_a_missing_cowrie_log_and_recovers(tmp_path, capsys):
+    # a wrong --cowrie-log path used to be silent: the agent looked healthy but never sent anything
+    agent = _agent()
+    log = tmp_path / "cowrie.json"
+    tail = agent.CowrieTail(str(log))
+    assert tail.read() == [] and tail.read() == []
+    out = capsys.readouterr().out
+    assert out.count("WARNING: Cowrie log") == 1 and "not found" in out       # once, not every cycle
+    log.write_text(json.dumps({"eventid": "cowrie.login.failed", "src_ip": "45.33.32.156"}) + "\n")
+    assert tail.read() == []                                                     # appears: follow from its end
+    out = capsys.readouterr().out
+    assert "readable again" in out and "following Cowrie log" in out
+    with open(log, "a") as f:
+        f.write(json.dumps({"eventid": "cowrie.login.failed", "src_ip": "45.33.32.156"}) + "\n")
+    assert [x["ip"] for x in tail.read()] == ["45.33.32.156"]
+
+
+def test_agent_reports_a_missing_cowrie_folder(tmp_path, capsys):
+    agent = _agent()
+    agent.CowrieTail(str(tmp_path / "nope" / "cowrie.json")).read()
+    assert "folder" in capsys.readouterr().out
+
+
+def test_agent_counts_private_sources(tmp_path):
+    agent = _agent()
+    log = tmp_path / "cowrie.json"
+    log.write_text("")
+    tail = agent.CowrieTail(str(log))
+    tail.read()
+    with open(log, "a") as f:
+        for ip in ("192.168.0.1", "172.17.0.1", "45.33.32.156"):
+            f.write(json.dumps({"eventid": "cowrie.login.failed", "src_ip": ip, "username": "a", "password": "b"}) + "\n")
+        f.write(json.dumps({"eventid": "cowrie.session.connect", "src_ip": "10.0.0.9"}) + "\n")   # not reported at all
+        f.write(json.dumps({"eventid": "cowrie.command.input", "src_ip": "10.0.0.8", "input": ""}) + "\n")   # no content: ignored
+    assert [x["ip"] for x in tail.read()] == ["45.33.32.156"]
+    assert tail.take_private() == (2, "172.17.0.1")
+    assert tail.take_private() == (0, None)
+
+
+def test_agent_permission_problem_is_reported(tmp_path, capsys):
+    import os
+    import pytest
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        pytest.skip("root can read anything")
+    agent = _agent()
+    d = tmp_path / "locked"
+    d.mkdir()
+    (d / "cowrie.json").write_text("")
+    d.chmod(0)
+    try:
+        agent.CowrieTail(str(d / "cowrie.json")).read()
+    finally:
+        d.chmod(0o755)
+    assert "permission denied" in capsys.readouterr().out

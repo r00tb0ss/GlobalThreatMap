@@ -156,22 +156,57 @@ python3 gti-sensor-agent.py --url https://<dashboard> --token <id.secret> --cafi
 # optional: --cowrie-log /home/cowrie/cowrie/var/log/cowrie/cowrie.json; --insecure skips verification (trusted LAN only)
 ```
 
-To keep it running, create `/etc/systemd/system/gti-sensor.service` on the sensor machine (put the token in a
-root-only file, `chmod 600 /etc/gti-sensor.token`):
+To keep it running, install it as a service on the sensor machine. The token goes in a root-only file. The agent
+runs as a throw-away unprivileged user, so systemd hands it the token (`LoadCredential`); the agent cannot open the
+root-only file itself.
+
+```bash
+sudo install -m 755 gti-sensor-agent.py /opt/gti-sensor-agent.py
+sudo install -m 644 global-threat-intel-ca.crt /etc/gti-sensor-ca.crt        # HTTPS only
+sudo sh -c 'umask 077; read -r -p "Sensor token: " t; printf "%s" "$t" > /etc/gti-sensor.token'
+```
+
+`/etc/systemd/system/gti-sensor.service`:
 
 ```ini
 [Unit]
 Description=Global Threat Intel sensor agent
 After=network-online.target
+Wants=network-online.target
 [Service]
-ExecStart=/usr/bin/python3 /opt/gti-sensor-agent.py --url https://<dashboard> --token-file /etc/gti-sensor.token
+LoadCredential=token:/etc/gti-sensor.token
+ExecStart=/usr/bin/python3 /opt/gti-sensor-agent.py --url https://<dashboard> --token-file ${CREDENTIALS_DIRECTORY}/token --cafile /etc/gti-sensor-ca.crt
 Restart=always
 RestartSec=10
 DynamicUser=yes
 SupplementaryGroups=systemd-journal
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
 [Install]
 WantedBy=multi-user.target
 ```
+
+Then `sudo systemctl daemon-reload && sudo systemctl enable --now gti-sensor`, and check it with
+`journalctl -u gti-sensor -n 20`. Within a few minutes of attacks you should see `sent N (accepted N, …)`.
+
+**Cowrie in Docker.** A Cowrie container writes its log inside its Docker volume, under `/var/lib/docker`, which
+only root can enter. Find the folder (`sudo docker inspect <container> --format '{{range .Mounts}}{{.Source}} ->
+{{.Destination}}{{"\n"}}{{end}}'`): the log is `<source of /cowrie/cowrie-git/var>/log/cowrie/cowrie.json`.
+Rather than running the agent as root, give it just that folder, read-only, by adding to `[Service]`:
+
+```ini
+BindReadOnlyPaths=/var/lib/docker/volumes/<volume>/_data/log/cowrie:/run/cowrie-log
+```
+
+and `--cowrie-log /run/cowrie-log/cowrie.json` to `ExecStart`. Mount the folder, not the file, so daily log rotation
+keeps working. This leaves the container and anything else that reads its log untouched.
+
+**Troubleshooting.** The agent logs a `WARNING` when it cannot read the system journal or the Cowrie log (wrong
+path, missing folder, no permission), and notes skipped private addresses. Only public IPs are reported, so a test
+from your own network, or to your public IP from inside it (it arrives as your router's address), never shows up.
+Test from outside, e.g. a phone on mobile data.
 
 With `--cowrie-log` the agent reports what attackers actually do in the honeypot, not just that they tried: failed logins
 (with the credentials), **accepted logins**, **commands typed**, **files downloaded or uploaded** (URL and SHA-256) and
