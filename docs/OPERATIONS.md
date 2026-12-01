@@ -113,6 +113,31 @@ sudo gti uninstall --complete   # also deletes data, config, logs, the gti user 
 
 Add `--remove-packages` to remove `python3-venv` if the installer added it. Nothing else is removed.
 
+## More or less RAM (`gti resize`)
+
+The installer sizes the service for the RAM the machine has at install time: a memory limit (`MemoryMax`, with
+`MemoryHigh` at 85%) and how many IPs each source keeps and how many live events one fetch may add. Updates keep these
+values, so after you add RAM (for example to a Proxmox VM) or remove it, run:
+
+```bash
+sudo gti resize --check   # show what would change, change nothing
+sudo gti resize           # apply (asks first; --yes to skip the question)
+```
+
+| RAM | Profile | MemoryMax | IPs per source | Events per fetch |
+|---|---|---|---|---|
+| under 1.8 GB | tiny | 300M | 5,000 | 100 |
+| 1.8 to 3.4 GB | 2gb | 400M | 10,000 | 100 |
+| 3.5 to 6.8 GB | 4gb | 512M | 20,000 | 200 |
+| 6.9 to 13.6 GB | 8gb | 1G | 50,000 | 300 |
+| 13.7 GB and more | 16gb | 1536M | 100,000 | 500 |
+
+It backs up `gti.env` and `/etc/systemd/system/global-threat-intel.service.d/10-resources.conf` (as `*.bak-<time>`),
+writes the new values, restarts the dashboard and waits until it is healthy. If it is not, the previous files are put
+back. Larger lists fill in at each source's next download; on the Sources page, **Refresh** does it at once. A list cut
+short shows "list truncated to configured cap" there. Values you set by hand are shown and replaced only after you
+confirm.
+
 ## Configuration (`/etc/global-threat-intel/gti.env`)
 
 | Key | Default | Meaning |

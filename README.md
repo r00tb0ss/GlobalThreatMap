@@ -225,6 +225,7 @@ are skipped by design.
 | Check GitHub for an update | `sudo gti auto-update --check`, or **Settings → Updates → Check now** |
 | Update to the latest release | `sudo gti auto-update --install`, or **Update now** in Settings (checksum-verified, backs up first, rolls back on failure) |
 | Update from a downloaded file | `sudo gti update <release.tar.gz>` |
+| Added or removed RAM (e.g. a Proxmox VM) | `sudo gti resize` (`--check` to preview): memory limit and list sizes for the new RAM |
 | HTTPS on / off / status | `sudo gti https enable`, `disable`, `status`; `sudo gti https cert` prints the CA for sensors and browsers |
 | Logs | `sudo gti logs` |
 | Forgot password | `sudo gti reset-password <user>` |
@@ -274,7 +275,7 @@ Details: [docs/SECURITY.md](docs/SECURITY.md).
 ```bash
 python3 -m venv .venv && .venv/bin/pip install --require-hashes -r requirements/requirements.lock
 .venv/bin/pip install pytest httpx
-cd backend && ../.venv/bin/python -m pytest -q        # 150 tests
+cd backend && ../.venv/bin/python -m pytest -q        # 152 tests
 python scripts/dev-run.py                              # dashboard on http://127.0.0.1:8088, data in .devdata/
 ```
 

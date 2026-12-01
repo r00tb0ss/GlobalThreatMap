@@ -66,3 +66,34 @@ def test_update_refreshes_https_only_after_the_dashboard_is_healthy():
     refresh = src.index("refresh_https_config")
     assert src.index('wait_healthy "$PORT"') < refresh
     assert src.index("run start_service start") < refresh
+
+
+def test_resize_command_is_wired_and_safe():
+    gti = read("scripts", "gti")
+    assert 'resize)' in gti and '"$APP/scripts/resize.sh"' in gti and "resize [--check] [--yes]" in gti
+    rs = read("scripts", "resize.sh")
+    assert ". \"$HERE/scripts/lib.sh\"" in rs and "choose_profile" in rs     # same profiles as the installer
+    assert "require_root" in rs and "acquire_lock" in rs                     # no clash with a running update
+    # both files are backed up before anything is written, and restored if the dashboard does not come back
+    first_write = min(rs.index("conf_set GTI_MAX_INDICATORS_PER_SOURCE"), rs.index('cat >"$DROPIN"'))
+    assert rs.index('cp -p "$CONF_FILE" "$CONF_FILE.bak-$stamp"') < first_write
+    assert rs.index('cp -p "$DROPIN" "$DROPIN.bak-$stamp"') < first_write
+    assert "wait_healthy" in rs and "restore_previous" in rs.split("wait_healthy", 1)[1]
+    assert "--check" in rs and "--yes" in rs
+
+
+def test_resize_known_profiles_match_the_installer():
+    """The table gti resize uses to spot hand-edited values must be exactly what choose_profile produces."""
+    import shutil, subprocess
+    import pytest
+    bash = shutil.which("bash")
+    if not bash or os.name == "nt":
+        pytest.skip("needs bash on Linux")
+    known = re.search(r'for p in ((?:"[^"]+" ?)+); do', read("scripts", "resize.sh")).group(1)
+    table = {tuple(x.split()) for x in re.findall(r'"([^"]+)"', known)}
+    got = set()
+    for mb in (1000, 2000, 4000, 8000, 16000):
+        out = subprocess.run([bash, "-c", f'. "{ROOT}/scripts/lib.sh"; MEM_MB={mb}; FORCE=1 choose_profile; echo "$MEMMAX $CAP $EVENTS"'],
+                             capture_output=True, text=True, check=True).stdout.split()
+        got.add(tuple(out))
+    assert got == table
