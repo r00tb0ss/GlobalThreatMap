@@ -26,7 +26,7 @@ import time
 import urllib.error
 import urllib.request
 
-AGENT_VERSION = "1.0"
+AGENT_VERSION = "1.1"
 MAX_BATCH = 500
 MAX_BUFFER = 5000
 MAX_JOURNAL_LINES = 5000
@@ -110,26 +110,63 @@ class CowrieTail:
 
     def __init__(self, path):
         self.path, self.inode, self.pos = path, None, None
+        self.problem = None                 # last reported problem, so each one is logged once, not every cycle
+        self.private = 0                    # attack events skipped because the source was not a public IP
+        self.private_example = None
+
+    def _status(self, problem):
+        if problem != self.problem:
+            if problem:
+                log(f"WARNING: Cowrie log {self.path}: {problem}. Nothing from Cowrie is sent until this is fixed.")
+            elif self.problem:
+                log(f"Cowrie log {self.path} is readable again")
+            self.problem = problem
 
     def read(self):
         try:
             st = os.stat(self.path)
-        except OSError:
+        except FileNotFoundError:
+            parent = os.path.dirname(self.path) or "."
+            self._status("not found" + ("" if os.path.isdir(parent) else f" (the folder {parent} does not exist either)")
+                         + "; check --cowrie-log (a Docker Cowrie writes inside its volume, see INSTALL.md)")
             return []
+        except PermissionError:
+            self._status("permission denied (this user cannot reach the file; see INSTALL.md, Remote sensors)")
+            return []
+        except OSError as e:
+            self._status(f"cannot read it ({e.strerror or e})")
+            return []
+        first = self.inode is None
         if self.inode != st.st_ino or (self.pos is not None and st.st_size < self.pos):
             self.pos = 0 if self.inode is not None else st.st_size   # first start: only new lines; rotated: from top
             self.inode = st.st_ino
         recs = []
-        with open(self.path, "rb") as f:
-            f.seek(self.pos)
-            data = f.read(4_000_000)
-            end = data.rfind(b"\n") + 1            # only whole lines
-            self.pos += end
+        try:
+            with open(self.path, "rb") as f:
+                f.seek(self.pos)
+                data = f.read(4_000_000)
+        except PermissionError:
+            self._status("permission denied when opening it (it needs to be readable by this user)")
+            return []
+        except OSError as e:
+            self._status(f"cannot read it ({e.strerror or e})")
+            return []
+        self._status(None)
+        if first:
+            log(f"following Cowrie log {self.path} from its current end (earlier entries are not sent)")
+        end = data.rfind(b"\n") + 1                # only whole lines
+        self.pos += end
         for line in data[:end].splitlines():
             r = self.parse(line.decode("utf-8", "replace"))
             if r:
                 recs.append(r)
         return recs
+
+    def take_private(self):
+        """(count, example) of attack events skipped for a private source since the last call."""
+        n, ex = self.private, self.private_example
+        self.private, self.private_example = 0, None
+        return n, ex
 
     def parse(self, line):
         try:
@@ -140,6 +177,10 @@ class CowrieTail:
             return None
         ip = norm_ip(str(j.get("src_ip", "")))
         if not ip:
+            src = str(j.get("src_ip", ""))[:45]
+            if src:
+                self.private += 1
+                self.private_example = src
             return None
         port = j.get("dst_port")
         port = port if isinstance(port, int) and 0 < port < 65536 else 22
@@ -162,6 +203,17 @@ def post(url, token, events, ctx, timeout=20):
 
 def log(msg):
     print(time.strftime("%F %T"), msg, flush=True)
+
+
+def journal_readable():
+    """True if this user can read the system journal (sshd and kernel lines), not only its own user journal.
+    PID 1 (systemd) always logs at boot, so an empty answer means the system journal is not visible."""
+    try:
+        out = subprocess.run(["journalctl", "-q", "-n", "1", "-o", "cat", "--no-pager", "_PID=1"],
+                             capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return out.returncode == 0 and bool(out.stdout.strip())
 
 
 def main(argv=None):
@@ -196,6 +248,11 @@ def main(argv=None):
     cowrie = CowrieTail(a.cowrie_log) if a.cowrie_log else None
     cursor, buf, backoff = None, [], 0
     log(f"gti-sensor-agent {AGENT_VERSION} -> {a.url} (journal: {'on' if use_journal else 'off'}, cowrie: {'on' if cowrie else 'off'})")
+    if use_journal and not journal_readable():
+        log("WARNING: this user cannot read the system journal, so SSH login failures and firewall blocks on this "
+            "machine are not seen. Run the agent as root, or in the systemd-journal group (the service in "
+            "INSTALL.md does this with SupplementaryGroups=systemd-journal).")
+    next_private_note = 0
     while True:
         try:
             if use_journal:
@@ -203,6 +260,12 @@ def main(argv=None):
                 buf += recs
             if cowrie:
                 buf += cowrie.read()
+                if time.time() >= next_private_note:
+                    n, ex = cowrie.take_private()
+                    if n:
+                        log(f"skipped {n} Cowrie event(s) from private/LAN addresses (e.g. {ex}); only public IPs are "
+                            "reported. Tests from your own network, or via your public IP from inside it, look like this.")
+                        next_private_note = time.time() + 600       # at most one such note every 10 minutes
         except Exception as e:                                     # keep running: logs may be briefly unreadable
             log(f"read error: {e}")
         buf = buf[-MAX_BUFFER:]
