@@ -275,7 +275,7 @@ Details: [docs/SECURITY.md](docs/SECURITY.md).
 ```bash
 python3 -m venv .venv && .venv/bin/pip install --require-hashes -r requirements/requirements.lock
 .venv/bin/pip install pytest httpx
-cd backend && ../.venv/bin/python -m pytest -q        # 152 tests
+cd backend && ../.venv/bin/python -m pytest -q        # 153 tests
 python scripts/dev-run.py                              # dashboard on http://127.0.0.1:8088, data in .devdata/
 ```
 
