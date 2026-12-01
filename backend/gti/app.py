@@ -110,25 +110,25 @@ def default_lookup_fetcher(url, headers):
 
 
 def map_selection(items, limit):
-    """The map shows at most `limit` dots. Ranking purely by score would let the higher-weighted lists fill every
-    place, so a low-weighted source (e.g. DShield, 45) never appears unless another list also has the IP. Half the
-    places are therefore shared out evenly: each source present gets its own highest-scoring IPs first, then the
-    rest go by score. `items` is already sorted best first; the result keeps that order."""
+    """The map shows at most `limit` dots. Ranking purely by score lets the higher-weighted lists fill every place, so
+    the IPs only a low-weighted source lists (e.g. DShield, 45) never appear. Half the places are therefore shared out
+    evenly between the sources, each getting its own highest-scoring IPs *that no other source lists* (IPs on several
+    lists score higher and get in by score anyway); the rest go by score. `items` is sorted best first; so is the result."""
     if len(items) <= limit:
         return items
-    per_src = {}
+    own = {}
     for i, a in enumerate(items):
-        for src in a["sources"]:
-            per_src.setdefault(src, []).append(i)
-    reserve = (limit // 2) // max(1, len(per_src))
+        if len(a["sources"]) == 1:
+            own.setdefault(a["sources"][0], []).append(i)
+    reserve = (limit // 2) // max(1, len(own))
     chosen = set()
-    for idx in per_src.values():
+    for idx in own.values():
         chosen.update(idx[:reserve])
     for i in range(len(items)):
         if len(chosen) >= limit:
             break
         chosen.add(i)
-    return [items[i] for i in sorted(chosen)][:limit]
+    return [items[i] for i in sorted(chosen)]
 
 
 def create_app(cfg=None, fetcher=None, journal_reader=None, stream_opener=None, lookup_fetcher=None):
