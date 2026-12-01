@@ -31,7 +31,7 @@ new_high=$(( $(numfmt --from=iec "$MEMMAX") * 85 / 100 ))
 dropin_get() { [[ -r "$DROPIN" ]] && grep -E "^$1=" "$DROPIN" | tail -1 | cut -d= -f2- || true; }
 cur_max="$(dropin_get MemoryMax)"; cur_high="$(dropin_get MemoryHigh)"
 cur_cap="$(conf_get GTI_MAX_INDICATORS_PER_SOURCE)"; cur_ev="$(conf_get GTI_MAX_EVENTS_PER_RUN)"
-cur_prof="$(sed -nE 's/^# Hardware profile[^:]*: ([a-z0-9]+).*//p' "$CONF_FILE" | head -1)"
+cur_prof="$(sed -nE 's/^# Hardware profile[^:]*: ([a-z0-9]+).*/\1/p' "$CONF_FILE" | head -1)"
 human() { [[ "$1" =~ ^[0-9]+$ ]] && numfmt --to=iec "$1" || printf '%s' "${1:-not set}"; }
 
 echo "This machine has ${MEM_MB} MB RAM: profile ${PROFILE}."

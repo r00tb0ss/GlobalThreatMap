@@ -97,3 +97,13 @@ def test_resize_known_profiles_match_the_installer():
                              capture_output=True, text=True, check=True).stdout.split()
         got.add(tuple(out))
     assert got == table
+
+
+def test_shell_scripts_have_no_stray_control_characters():
+    # 1.9.3 development: a sed back-reference "\1" was written as the byte 0x01, so gti resize printed an empty
+    # profile name. Only tab and newline belong in a script.
+    files = ["install.sh", "update.sh", "backup.sh", "restore.sh", "uninstall.sh", "health-check.sh"] + \
+            [os.path.join("scripts", f) for f in os.listdir(os.path.join(ROOT, "scripts")) if f.endswith(".sh") or f == "gti"]
+    for f in files:
+        bad = [c for c in read(f) if ord(c) < 32 and c not in "\n\t"]
+        assert not bad, f"{f}: control characters {sorted({hex(ord(c)) for c in bad})}"
