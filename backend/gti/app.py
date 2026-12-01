@@ -310,6 +310,11 @@ def create_app(cfg=None, fetcher=None, journal_reader=None, stream_opener=None, 
             return "stale"
         return "ok" if not row["last_error"] or row["last_error"].startswith("list truncated") else "degraded"
 
+    def score_row(source, last_seen, category, hits):
+        """Evidence row for scoring: hit counts only matter for things a sensor observed itself."""
+        obs = F.observation_type(source) == "direct_observation"
+        return (source, last_seen, category, hits if obs else None)
+
     def aggregate():
         """Per-IP aggregate over active indicators from enabled sources; cached until data changes."""
         if cache["agg"] is not None and cache["ver"] == collector.version and time.time() - cache["t"] < 20:
@@ -317,7 +322,7 @@ def create_app(cfg=None, fetcher=None, journal_reader=None, stream_opener=None, 
         agg = {}
         with db.conn() as c:
             q = """SELECT i.ip,i.source,i.category,i.malware,i.port,i.last_seen,i.first_seen,i.country,i.city,i.lat,i.lon,
-                          i.asn,i.org FROM indicators i JOIN sources s ON s.id=i.source
+                          i.asn,i.org,i.hits FROM indicators i JOIN sources s ON s.id=i.source
                    WHERE i.active=1 AND s.enabled=1"""
             for r in c.execute(q):
                 a = agg.get(r["ip"])
@@ -332,12 +337,12 @@ def create_app(cfg=None, fetcher=None, journal_reader=None, stream_opener=None, 
                     a["malware"].add(r["malware"])
                 if r["port"]:
                     a["ports"].add(r["port"])
-                a["rows"].append((r["source"], r["last_seen"]))
+                a["rows"].append(score_row(r["source"], r["last_seen"], r["category"], r["hits"]))
                 a["last_seen"] = max(a["last_seen"], r["last_seen"])
                 a["first_seen"] = min(a["first_seen"], r["first_seen"])
         t = now()
         for a in agg.values():
-            sc = scoring.score_ip(a["rows"], F.WEIGHTS, t)
+            sc = scoring.score_ip(a["rows"], F.WEIGHTS, t, F.SCORE_GROUPS)
             a["score"], a["confidence"] = sc["score"], sc["confidence"]
         cache.update(ver=collector.version, t=time.time(), agg=agg)
         return agg
@@ -495,8 +500,8 @@ def create_app(cfg=None, fetcher=None, journal_reader=None, stream_opener=None, 
         if not rows:
             raise HTTPException(404, "No intelligence on this IP")
         g = geo.lookup(norm)
-        active = [(r["source"], r["last_seen"]) for r in rows if r["active"]]
-        sc = scoring.score_ip(active, F.WEIGHTS)
+        active = [score_row(r["source"], r["last_seen"], r["category"], r["hits"]) for r in rows if r["active"]]
+        sc = scoring.score_ip(active, F.WEIGHTS, groups=F.SCORE_GROUPS)
         for r in rows:
             r["source_name"] = F.FEEDS.get(r["source"], {}).get("name", r["source"])
             r["observation_type"] = F.observation_type(r["source"])

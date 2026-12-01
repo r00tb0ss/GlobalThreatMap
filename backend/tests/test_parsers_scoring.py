@@ -62,3 +62,41 @@ def test_score_same_source_twice_not_double_counted():
 
 def test_score_empty():
     assert scoring.score_ip([], {})["score"] == 0
+
+
+def test_repeat_bonus_is_small_capped_and_only_for_hits():
+    w = {"s:x": 60}
+    one = lambda hits: scoring.score_ip([("s", NOW, "x", hits)], w, now=NOW)
+    assert one(None)["score"] == 60 and one(1)["score"] == 60
+    assert one(2)["score"] == 65 and one(4)["score"] == 70 and one(8)["score"] == 75
+    assert one(10**6)["score"] == 75                                  # never more than +15
+    assert one(8)["breakdown"][0]["bonus"] == 15 and one(8)["breakdown"][0]["base_weight"] == 60
+    r = scoring.score_ip([("s", NOW, "y", 1000)], {"s:y": 95}, now=NOW)
+    assert r["score"] == 99 and r["breakdown"][0]["bonus"] == 4        # a bonus can never reach 100
+
+
+def test_category_weight_wins_over_source_weight():
+    w = {"s": 60, "s:bad": 95}
+    assert scoring.score_ip([("s", NOW, "bad", None)], w, now=NOW)["score"] == 95
+    assert scoring.score_ip([("s", NOW, "other", None)], w, now=NOW)["score"] == 60      # no category weight: source's
+
+
+def test_correlated_sources_count_once_in_full():
+    w = {"bl": 50, "cins": 55, "et": 60, "feodo": 90}
+    groups = {"bl": "lists", "cins": "lists", "et": "lists"}
+    rows = [("bl", NOW), ("cins", NOW), ("et", NOW)]
+    assert scoring.score_ip(rows, w, now=NOW)["score"] == 91                       # old behaviour without groups
+    r = scoring.score_ip(rows, w, now=NOW, groups=groups)
+    assert r["score"] == 70 and r["confidence"] == "low" and r["independent"] == 1  # 1-(.4*.8625*.875)
+    assert [(b["source"], b["counted_at"]) for b in r["breakdown"]] == [("et", "full"), ("cins", "25%"), ("bl", "25%")]
+    # an independent source still corroborates in full
+    r2 = scoring.score_ip(rows + [("feodo", NOW)], w, now=NOW, groups=groups)
+    assert r2["confidence"] == "medium" and r2["independent"] == 2 and r2["score"] == 97
+
+
+def test_several_categories_from_one_sensor_are_one_group():
+    w = {"s:cmd": 90, "s:block": 40}
+    r = scoring.score_ip([("s", NOW, "cmd", None), ("s", NOW, "block", None)], w, now=NOW)
+    assert r["score"] == 91 and r["independent"] == 1                              # 1-(.1*.9): the weaker one counts at 25%
+    two = scoring.score_ip([("s", NOW, "cmd", None), ("t", NOW, "cmd", None)], {"s:cmd": 90, "t:cmd": 90}, now=NOW)
+    assert two["independent"] == 2 and two["score"] == 99                          # two different sensors are independent

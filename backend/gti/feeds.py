@@ -280,6 +280,20 @@ FEEDS = {
 }
 
 WEIGHTS = {k: v["weight"] for k, v in FEEDS.items()}
+# What a sensor saw, by how strong the evidence is. Completed logins cannot come from a spoofed address; a single
+# blocked packet can (UDP/SYN with a forged source), so it counts less. Behaviour inside a honeypot is the strongest
+# evidence there is: the IP got in, ran commands, or fetched malware.
+OBSERVED_WEIGHTS = {
+    "ssh_bruteforce": 60, "telnet_bruteforce": 60, "blocked_connection": 40,
+    "proxy_abuse": 75, "honeypot_access": 80, "honeypot_command": 90, "malware_download": 95,
+}
+for _src in ("local_sensor", "remote_sensors"):
+    for _cat, _w in OBSERVED_WEIGHTS.items():
+        WEIGHTS[f"{_src}:{_cat}"] = _w
+# Sources that largely repeat each other: the attacker-report lists share upstream data (AbuseIPDB aggregates reports
+# that blocklist.de also receives). Inside a group only the strongest listing counts in full (scoring.CORRELATED_FACTOR).
+SCORE_GROUPS = {"blocklist_de": "attacker_reports", "cins": "attacker_reports",
+                "et_compromised": "attacker_reports", "abuseipdb": "attacker_reports"}
 
 CATEGORIES = {   # id -> (label, observation type it comes from)
     "botnet_c2": "Botnet C2 server",

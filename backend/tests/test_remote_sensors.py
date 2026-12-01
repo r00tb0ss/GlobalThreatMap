@@ -359,3 +359,30 @@ def test_telnet_events_show_as_telnet(authed, app):
     assert by[("45.33.32.156", "honeypot_access")]["doing"] == "Got in to a honeypot via Telnet (login accepted): root / vizxv"
     what = " | ".join(a["what"] for a in authed.get("/api/ip/45.33.32.156").json()["activity"])
     assert "over Telnet" in what and "Mirai" in what
+
+
+def test_scores_reflect_what_the_sensor_saw(authed, app):
+    s = mk(authed)
+    anon = TestClient(app, base_url="http://testserver")
+    ev = [{"ip": "8.8.8.8", "category": "blocked_connection", "port": 445},             # one blocked packet: spoofable
+          {"ip": "8.8.4.4", "category": "malware_download", "detail": "http://203.0.113.9/x"},
+          {"ip": "1.1.1.1", "category": "ssh_bruteforce"}] + [{"ip": "9.9.9.9", "category": "ssh_bruteforce"}] * 8
+    assert push(anon, s["token"], {"events": ev}).json()["accepted"] == 11
+    score = lambda ip: authed.get(f"/api/ip/{ip}").json()["score"]
+    assert score("8.8.8.8")["score"] == 40
+    assert score("8.8.4.4")["score"] == 95 and score("8.8.4.4")["breakdown"][0]["category"] == "malware_download"
+    assert score("1.1.1.1")["score"] == 60
+    assert score("9.9.9.9")["score"] == 75 and score("9.9.9.9")["breakdown"][0]["bonus"] == 15   # 8 attempts: +15
+    pts = {p["ip"]: p["score"] for p in authed.get("/api/map").json()["points"]}
+    assert pts["8.8.4.4"] == 95 and pts["9.9.9.9"] == 75                                          # the map uses the same numbers
+
+
+def test_overlapping_blocklists_do_not_pose_as_three_confirmations(make_app):
+    app = make_app(lambda fid, key: "8.8.8.8\n")
+    for fid in ("blocklist_de", "cins", "et_compromised"):
+        app.state.collector.run_source(fid)
+    with TestClient(app, base_url="http://testserver") as cl:
+        do_setup(cl, app)
+        sc = cl.get("/api/ip/8.8.8.8").json()["score"]
+        assert sc["score"] == 70 and sc["confidence"] == "low" and sc["independent"] == 1
+        assert {b["counted_at"] for b in sc["breakdown"]} == {"full", "25%"}

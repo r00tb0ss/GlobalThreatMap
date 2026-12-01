@@ -608,7 +608,8 @@
     row("ASN", g.asn ? "AS" + g.asn : null); row("Network", g.org);
     row("Ports", d.ports.length ? d.ports.join(", ") : "none reported");
     row("Malware", d.malware.length ? d.malware.join(", ") : "none reported");
-    row("Confidence", sc.confidence + " (" + sc.breakdown.length + " source" + (sc.breakdown.length === 1 ? "" : "s") + ")");
+    const nInd = sc.independent != null ? sc.independent : sc.breakdown.length;
+    row("Confidence", sc.confidence + " (" + nInd + " independent source" + (nInd === 1 ? "" : "s") + ")");
     const ind = el("table", { class: "tbl small" }, el("thead", {}, el("tr", {}, el("th", {}, "Source"), el("th", {}, "Category"), el("th", {}, "Last listed"), el("th", {}, "Status"))));
     const tb = el("tbody", {});
     for (const r of d.indicators) {
@@ -620,7 +621,9 @@
     }
     ind.append(tb);
     const how = el("p", { class: "muted small" }, "Score = combined source weights (" +
-      sc.breakdown.map((b) => srcName(b.source) + " " + b.weight).join(", ") + ") × recency " + sc.recency_factor + ". See docs/SCORING.md.");
+      sc.breakdown.map((b) => srcName(b.source) + (b.category && /^(local|remote)_sensor/.test(b.source) ? " \u00b7 " + (CAT[b.category] || b.category) : "") + " " + b.weight +
+        (b.bonus ? " (+" + b.bonus + " for repeats)" : "") + (b.counted_at && b.counted_at !== "full" ? " (counted at " + b.counted_at + ": overlaps another source)" : "")).join(", ") +
+      ") \u00d7 recency " + sc.recency_factor + ". See docs/SCORING.md.");
     // what the evidence says this IP does: each line names its source and whether it was observed or reported
     const act = el("ul", { class: "act-list" });
     for (const a of d.activity) {
