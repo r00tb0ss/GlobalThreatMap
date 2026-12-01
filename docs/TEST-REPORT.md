@@ -1,4 +1,4 @@
-# Test report: Global Threat Intelligence Platform 1.8.0
+# Test report: Global Threat Intelligence Platform 1.8.1
 
 Date: 2026-11-18. Tested application version: **1.2.0** (release archives in `dist/`, checksums in `dist/SHA256SUMS`).
 1.1.0 added the Check Point and Radware arc sources; 1.2.0 adds the "What this IP is doing" panel, host details (reverse DNS, network blocks, neighbours), blocklist.de
@@ -39,7 +39,7 @@ fresh), and there is no real network interface or router in front of it.
 What *was* verified for ARM64: `pip download --only-binary --platform manylinux2014_aarch64` resolved every dependency for
 CPython 3.11, 3.12, 3.13 and (since 1.2.1) 3.14 (no source builds needed), and those wheels are bundled in the offline package.
 
-## Automated tests: 131 passed, 1 skipped, 0 failed (1.8.0)
+## Automated tests: 133 passed, 1 skipped, 0 failed (1.8.1)
 
 Run on Windows/Python 3.13 and on Ubuntu 26.04/Python 3.14 (1.2.1); 1.2.0 also on Ubuntu 24.04/Python 3.12.
 
@@ -111,6 +111,21 @@ no third-party URLs, vendored-file integrity. `shellcheck -S warning` is clean o
     replay). They now load at start and refresh every minute.
 21. Replay was on by default and labelled "last 24h", but replayed arcs only covered the last hour and looped. Live
     is now the default; replay is labelled as a loop of recorded data with its real time ranges.
+
+## 1.8.1: Telnet told apart from SSH (sensor agent 1.3)
+
+End to end on Ubuntu 26.04.1, 2026-12-01, agents run as systemd services like a real honeypot sensor. No bugs found.
+
+| Check | Result |
+|---|---|
+| Published v1.8.0 installed, agent 1.2 sending; updated to 1.8.1 through the dashboard upload | PASS: earlier events kept |
+| Old agent 1.2 against 1.8.1 | PASS: still accepted (SSH, port 22) |
+| 1.8.1 serves agent 1.3, identical to the installed file | PASS |
+| Telnet and SSH Cowrie sessions at the same time (listening ports 2223 / 2222) | PASS: Telnet failed login is `telnet_bruteforce` on port 23, the SSH one stays `ssh_bruteforce` on 22; 2222/2223 never shown |
+| Accepted login, command and download in the Telnet session | PASS: each says "via Telnet"; the SSH login says "via SSH" |
+| Session opened before the agent started | PASS: reported as SSH, as documented |
+| IP panel and map filter | PASS: Telnet explanation (Mirai-style botnets); filter option present |
+| Agent log | PASS: no warnings; 7 events pushed, 7 accepted |
 
 ## 1.8.0: honeypot detail (sensor agent 1.2)
 
