@@ -175,7 +175,10 @@ def activity(indicators, events):
                     " Recent: " + "; ".join(shown[:5]) + "." if shown else "")
                 out.append({"what": text, "source": src, "observation_type": obs, "kind": "observed", "ports": []})
                 continue
-            if r["category"] == "ssh_bruteforce":
+            if r["category"] == "telnet_bruteforce":
+                text = (f"Tried to log in to {me} over Telnet and failed {r.get('hits', 1)} time(s). Telnet attacks are "
+                        "usually botnets (Mirai-style) trying default passwords on routers, cameras and IoT devices.")
+            elif r["category"] == "ssh_bruteforce":
                 text = f"Tried to log in to {me} over SSH and failed {r.get('hits', 1)} time(s)."
             else:
                 text = (f"Sent {r.get('hits', 1)} connection attempt(s) to {me} that the firewall blocked"
@@ -197,11 +200,11 @@ def activity(indicators, events):
     return out
 
 
-HONEYPOT_SHORT = {
-    "honeypot_access": "Got in to a honeypot (login accepted)",
-    "honeypot_command": "Ran on a honeypot",
-    "malware_download": "Downloaded to a honeypot",
-    "proxy_abuse": "Tried to tunnel traffic through a honeypot",
+HONEYPOT_SHORT = {   # {via} becomes " via SSH" / " via Telnet" when the port is known
+    "honeypot_access": "Got in to a honeypot{via} (login accepted)",
+    "honeypot_command": "Ran on a honeypot{via}",
+    "malware_download": "Downloaded to a honeypot{via}",
+    "proxy_abuse": "Tried to tunnel traffic through a honeypot{via}",
 }
 HONEYPOT_LONG = {
     "honeypot_access": "Logged in to a honeypot of yours {n} time(s): the honeypot accepts any plausible login, so this IP now believes it has a shell.",
@@ -224,7 +227,10 @@ def short_activity(source, category, malware=None, port=None, tags=None, detail=
         return f"Botnet C2 server{' for ' + malware if malware else ''}{f' (port {port})' if port else ''}"
     me = "one of your sensors" if source == "remote_sensors" else "this machine"
     if category in HONEYPOT_SHORT:
-        return HONEYPOT_SHORT[category] + (": " + detail if detail else "")
+        via = {22: " via SSH", 23: " via Telnet"}.get(int(port), "") if port else ""
+        return HONEYPOT_SHORT[category].format(via=via) + (": " + detail if detail else "")
+    if category == "telnet_bruteforce":
+        return f"Telnet password guessing against {'a honeypot' if source == 'remote_sensors' else me}" + (f" ({detail})" if detail else "")
     if category == "ssh_bruteforce":
         return f"SSH password guessing against {me}" + (f" ({detail})" if detail else "")
     if category == "blocked_connection":

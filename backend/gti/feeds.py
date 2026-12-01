@@ -286,6 +286,7 @@ CATEGORIES = {   # id -> (label, observation type it comes from)
     "reported_attacker": "Reported attacker",
     "compromised_host": "Compromised host",
     "ssh_bruteforce": "SSH brute force (observed)",
+    "telnet_bruteforce": "Telnet brute force (observed)",
     "blocked_connection": "Firewall block (observed)",
     "honeypot_access": "Logged in to a honeypot (observed)",
     "honeypot_command": "Ran commands on a honeypot (observed)",

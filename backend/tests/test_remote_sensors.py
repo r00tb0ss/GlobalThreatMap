@@ -313,3 +313,49 @@ def test_agent_permission_problem_is_reported(tmp_path, capsys):
     finally:
         d.chmod(0o755)
     assert "permission denied" in capsys.readouterr().out
+
+
+def test_agent_tells_telnet_from_ssh_sessions(tmp_path):
+    agent = _agent()
+    log = tmp_path / "cowrie.json"
+    log.write_text("")
+    tail = agent.CowrieTail(str(log))
+    tail.read()
+    L = lambda **k: json.dumps(k) + "\n"
+    with open(log, "a") as f:
+        f.write(L(eventid="cowrie.session.connect", session="t1", protocol="telnet", src_ip="45.33.32.156", dst_port=2223))
+        f.write(L(eventid="cowrie.session.connect", session="s1", protocol="ssh", src_ip="8.8.8.8", dst_port=2222))
+        f.write(L(eventid="cowrie.login.failed", session="t1", src_ip="45.33.32.156", username="root", password="xc3511"))
+        f.write(L(eventid="cowrie.login.success", session="t1", src_ip="45.33.32.156", username="root", password="vizxv"))
+        f.write(L(eventid="cowrie.command.input", session="t1", src_ip="45.33.32.156", input="busybox MIRAI"))
+        f.write(L(eventid="cowrie.login.failed", session="s1", src_ip="8.8.8.8", username="admin", password="admin"))
+        f.write(L(eventid="cowrie.login.failed", session="never-seen", src_ip="8.8.4.4", username="a", password="b"))   # started mid-session
+        f.write(L(eventid="cowrie.session.closed", session="t1", src_ip="45.33.32.156"))
+        f.write(L(eventid="cowrie.login.failed", session="t1", src_ip="45.33.32.156", username="x", password="y"))     # after close: forgotten
+    got = [(x["ip"], x["category"], x["port"]) for x in tail.read()]
+    assert got == [("45.33.32.156", "telnet_bruteforce", 23), ("45.33.32.156", "honeypot_access", 23),
+                   ("45.33.32.156", "honeypot_command", 23), ("8.8.8.8", "ssh_bruteforce", 22),
+                   ("8.8.4.4", "ssh_bruteforce", 22), ("45.33.32.156", "ssh_bruteforce", 22)]
+    assert "s1" in tail.sessions and "t1" not in tail.sessions
+    for i in range(20005):                      # the session table is bounded
+        tail.sessions[f"x{i}"] = "ssh"
+    with open(log, "a") as f:
+        f.write(L(eventid="cowrie.session.connect", session="new", protocol="telnet", src_ip="1.1.1.1"))
+    tail.read()
+    assert len(tail.sessions) <= 20001
+
+
+def test_telnet_events_show_as_telnet(authed, app):
+    s = mk(authed)
+    anon = TestClient(app, base_url="http://testserver")
+    ev = [{"ip": "45.33.32.156", "category": "telnet_bruteforce", "detail": "root / xc3511", "port": 23},
+          {"ip": "45.33.32.156", "category": "honeypot_access", "detail": "root / vizxv", "port": 23},
+          {"ip": "8.8.8.8", "category": "telnet_bruteforce"}]                       # port omitted: defaults to 23
+    assert push(anon, s["token"], {"events": ev}).json()["accepted"] == 3
+    rows = authed.get("/api/events?source=remote_sensors&limit=20").json()["events"]
+    by = {(e["ip"], e["category"]): e for e in rows}
+    assert by[("8.8.8.8", "telnet_bruteforce")]["port"] == 23
+    assert by[("45.33.32.156", "telnet_bruteforce")]["doing"] == "Telnet password guessing against a honeypot (root / xc3511)"
+    assert by[("45.33.32.156", "honeypot_access")]["doing"] == "Got in to a honeypot via Telnet (login accepted): root / vizxv"
+    what = " | ".join(a["what"] for a in authed.get("/api/ip/45.33.32.156").json()["activity"])
+    assert "over Telnet" in what and "Mirai" in what

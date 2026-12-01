@@ -102,7 +102,7 @@ def read_journal(cursor):
     return recs, last
 
 
-REMOTE_CATEGORIES = ("ssh_bruteforce", "blocked_connection", "honeypot_access", "honeypot_command",
+REMOTE_CATEGORIES = ("ssh_bruteforce", "telnet_bruteforce", "blocked_connection", "honeypot_access", "honeypot_command",
                      "malware_download", "proxy_abuse")
 # categories where every distinct detail is its own live event (a command, a download); for the rest
 # (login attempts) the attempts of one attacker in one push are merged into a single event
@@ -145,8 +145,9 @@ def parse_remote_batch(events, now_ts):
         ts = e.get("ts")
         if isinstance(ts, bool) or not isinstance(ts, (int, float)) or not now_ts - REMOTE_MAX_AGE <= ts <= now_ts + REMOTE_MAX_FUTURE:
             ts = now_ts
-        recs.append({"ip": ip, "category": e["category"], "port": 22 if e["category"] == "ssh_bruteforce" and port is None else port,
-                     "proto": proto or ("tcp" if e["category"] == "ssh_bruteforce" else None), "ts": int(ts),
+        default_port = {"ssh_bruteforce": 22, "telnet_bruteforce": 23}.get(e["category"])
+        recs.append({"ip": ip, "category": e["category"], "port": default_port if port is None else port,
+                     "proto": proto or ("tcp" if default_port else None), "ts": int(ts),
                      "detail": clean_detail(e.get("detail"))})
     bad += max(0, len(events) - REMOTE_MAX_EVENTS)
     return recs, bad

@@ -30,7 +30,7 @@ import time
 import urllib.error
 import urllib.request
 
-AGENT_VERSION = "1.2"
+AGENT_VERSION = "1.3"
 MAX_BATCH = 500
 MAX_BUFFER = 5000
 MAX_JOURNAL_LINES = 5000
@@ -112,13 +112,14 @@ def read_journal(cursor):
 
 class CowrieTail:
     """Follows a Cowrie JSON-lines log and turns what attackers do into observations:
-    failed login -> ssh_bruteforce (credentials as detail)      accepted login -> honeypot_access
+    failed login -> ssh_bruteforce or telnet_bruteforce (credentials as detail)      accepted login -> honeypot_access
     command typed -> honeypot_command                            file download/upload -> malware_download
     tunnel request -> proxy_abuse
     A bare connection without a login attempt is not reported (it is noise; scans without credentials)."""
 
     def __init__(self, path):
         self.path, self.inode, self.pos = path, None, None
+        self.sessions = {}                  # Cowrie session id -> "ssh" | "telnet", learned from its connect event
         self.problem = None                 # last reported problem, so each one is logged once, not every cycle
         self.private = 0                    # attack events skipped because the source was not a public IP
         self.private_example = None
@@ -194,9 +195,23 @@ class CowrieTail:
             return None
         ip = norm_ip(str(j.get("src_ip", "")))
         s = self._s
+        sid = j.get("session") if isinstance(j.get("session"), str) else None
+        if ev == "cowrie.session.connect":           # not reported itself, but tells us which service this session uses
+            if sid:
+                while len(self.sessions) >= 20000:          # bounded: forget the oldest sessions first
+                    self.sessions.pop(next(iter(self.sessions)))
+                self.sessions[sid] = "telnet" if str(j.get("protocol", "")).lower() == "telnet" else "ssh"
+            return None
+        if ev == "cowrie.session.closed":
+            self.sessions.pop(sid, None)
+            return None
+        # Cowrie's own dst_port is its listening port (often 2222/2223 behind a redirect), so report the service's
+        # standard port instead. A session whose connect event predates the agent's start is assumed to be SSH.
+        proto = self.sessions.get(sid, "ssh")
+        port = 23 if proto == "telnet" else 22
         cat, detail = None, None
         if ev == "cowrie.login.failed" or ev == "cowrie.login.success":
-            cat = "ssh_bruteforce" if ev.endswith("failed") else "honeypot_access"
+            cat = ("telnet_bruteforce" if proto == "telnet" else "ssh_bruteforce") if ev.endswith("failed") else "honeypot_access"
             detail = "%s / %s" % (s(j, "username", 60) or "?", s(j, "password", 100) or "?")
         elif ev == "cowrie.command.input":
             cat, detail = "honeypot_command", s(j, "input")
@@ -221,7 +236,7 @@ class CowrieTail:
                 ts = int(calendar.timegm(time.strptime(j["timestamp"][:19], "%Y-%m-%dT%H:%M:%S")))
         except (ValueError, OverflowError):
             pass
-        return {"ip": ip, "category": cat, "port": None, "proto": "tcp", "ts": ts, "detail": detail}
+        return {"ip": ip, "category": cat, "port": port, "proto": "tcp", "ts": ts, "detail": detail}
 
 
 def post(url, token, events, ctx, timeout=20):

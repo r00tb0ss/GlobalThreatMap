@@ -5,16 +5,17 @@
   const S = { csrf: null, setup: false, view: "map", sources: [], map: null, layer: null, markers: new Map(),
               selected: null, paused: false, ws: null, wsRetry: 1000, mapTimer: null, settings: null };
   const CAT = { botnet_c2: "Botnet C2 server", reported_attacker: "Reported attacker", compromised_host: "Compromised host",
-                ssh_bruteforce: "SSH brute force (observed)", blocked_connection: "Firewall block (observed)",
+                ssh_bruteforce: "SSH brute force (observed)", telnet_bruteforce: "Telnet brute force (observed)",
+                blocked_connection: "Firewall block (observed)",
                 honeypot_access: "Logged in to a honeypot (observed)", honeypot_command: "Ran commands on a honeypot (observed)",
                 malware_download: "Downloaded malware to a honeypot (observed)", proxy_abuse: "Tried to tunnel through a honeypot (observed)" };
   // One colour per category, used for markers, pulses, arcs, legend and the ticker.
   const COLOR = { botnet_c2: "#ff4d6d", ssh_bruteforce: "#38d9ff", blocked_connection: "#69db7c",
                   compromised_host: "#c77dff", reported_attacker: "#ffa94d",
-                  honeypot_access: "#ffd43b", honeypot_command: "#748ffc", malware_download: "#ff6b6b", proxy_abuse: "#3bc9db" };
+                  telnet_bruteforce: "#e8590c", honeypot_access: "#ffd43b", honeypot_command: "#748ffc", malware_download: "#ff6b6b", proxy_abuse: "#3bc9db" };
   // most serious first: this decides which colour a dot with several categories gets
-  const CAT_PRIORITY = ["botnet_c2", "malware_download", "honeypot_command", "honeypot_access", "ssh_bruteforce", "proxy_abuse",
-                        "blocked_connection", "compromised_host", "reported_attacker"];
+  const CAT_PRIORITY = ["botnet_c2", "malware_download", "honeypot_command", "honeypot_access", "ssh_bruteforce", "telnet_bruteforce",
+                        "proxy_abuse", "blocked_connection", "compromised_host", "reported_attacker"];
   const primaryCat = (cats) => CAT_PRIORITY.find((c) => cats.includes(c)) || cats[0];
   // MITRE ATT&CK tactic colours for sensor-network arcs (GreyNoise)
   const TACTIC = {

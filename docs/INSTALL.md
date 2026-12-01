@@ -212,6 +212,7 @@ With `--cowrie-log` the agent reports what attackers actually do in the honeypot
 (with the credentials), **accepted logins**, **commands typed**, **files downloaded or uploaded** (URL and SHA-256) and
 **tunnelling attempts**. These show in the live ticker, the Live feed and the IP panel, in their own colours, and the
 map filter can show only one kind. New events reach the dashboard within a few seconds.
+Telnet and SSH sessions are told apart (Telnet logins show as Telnet on port 23), so run both services on Cowrie if you like.
 
 What the agent sends: attacker IP, category (SSH failure, firewall block, or a honeypot action), port, protocol, time and,
 for honeypot actions, the attacker's own input (at most 200 characters, shown as plain text). Only globally
