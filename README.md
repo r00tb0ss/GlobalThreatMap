@@ -44,6 +44,8 @@ and every item on screen says where it came from.
     The vendor threat maps publish no attacker IPs, so their rows show the area only.
 - **Remote sensors.** Add other machines (Pis, VPSs, Cowrie honeypots) under Settings > Sensors; they push their own
   SSH/firewall observations with real attacker IPs, and arcs end at each sensor.
+- **Layers panel.** Choose what the map shows: each source, each kind of event, your own sensors' arcs, the vendor maps
+  (area-level, no IPs), pulses and panels. "Exact IPs only" hides everything that has no IP. Saved per browser.
 - **Live ticker** on the map, and an optional replay of recent history.
 - **Updates from GitHub**: the version is shown in the top bar; **Settings → Update** checks daily and notifies you,
   or installs automatically if you choose. Each update is SHA-256 verified, backed up first and rolled back on failure.

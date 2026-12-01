@@ -151,7 +151,7 @@
     S.sensors = new Map();
     S.mySensors = new Map();                    // your remote sensors: id -> {name, lat, lon}
     S.mySensorLayer = L.layerGroup().addTo(S.map);
-    S.show = { ip: true, greynoise_map: true, checkpoint_map: true, radware_map: true };
+    loadMapPrefs();
     S.arcTotals = {};
     S.anim = 0;
     buildLegend();
@@ -166,6 +166,90 @@
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDetail(); });
   }
 
+  // ---------------- map layer controls (saved in this browser) ----------------
+  const SHOW_DEFAULT = { ip: true, greynoise_map: true, checkpoint_map: true, radware_map: true,
+    obsArcs: true, pulses: true, mySensors: true, ticker: true, top: true };
+  function loadMapPrefs() {
+    let p = {};
+    try { p = JSON.parse(localStorage.getItem("gti.map.v1") || "{}") || {}; } catch (_) {}
+    S.show = Object.assign({}, SHOW_DEFAULT);
+    for (const k of Object.keys(SHOW_DEFAULT)) if (p.show && typeof p.show[k] === "boolean") S.show[k] = p.show[k];
+    const strs = (a) => new Set(Array.isArray(a) ? a.filter((x) => typeof x === "string").slice(0, 100) : []);
+    S.hideCat = strs(p.hideCat); S.hideSrc = strs(p.hideSrc);
+  }
+  function saveMapPrefs() {
+    try { localStorage.setItem("gti.map.v1", JSON.stringify({ show: S.show, hideCat: [...S.hideCat], hideSrc: [...S.hideSrc] })); } catch (_) {}
+  }
+  const evHidden = (ev) => S.hideCat.has(ev.category) || S.hideSrc.has(ev.source);
+
+  function drawPoints() {
+    S.layer.clearLayers(); S.markers.clear();
+    let shown = 0;
+    for (const pt of S.points || []) {
+      // a dot stays if at least one of its kinds AND one of its sources is switched on
+      const cats = pt.categories.filter((c) => !S.hideCat.has(c));
+      if (!cats.length || !pt.sources.some((s) => !S.hideSrc.has(s))) continue;
+      const cat = primaryCat(cats);
+      const color = COLOR[cat] || "#8b949e";
+      const m = L.circleMarker([pt.lat, pt.lon], { renderer: S.dotRenderer, radius: 2.5 + pt.score / 30, color,
+        weight: pt.observed ? 2 : 1, fillColor: color, fillOpacity: pt.observed ? 0.85 : 0.45, opacity: 0.9 });
+      m.pt = pt; m.cat = cat;
+      m.on("click", (e) => { L.DomEvent.stopPropagation(e); pickAt(e.containerPoint); });
+      m.bindTooltip(pt.ip + " \u00b7 " + (CAT[cat] || cat) + " \u00b7 score " + pt.score);
+      m.addTo(S.layer); S.markers.set(pt.ip, m); shown++;
+    }
+    const d = S.mapInfo || { returned: 0, total: 0 };
+    $("m-count").textContent = shown + " of " + d.total + " located IPs" + (d.truncated ? " (highest scores shown; raise the limit in Settings)" : "") +
+      (shown < d.returned ? " \u00b7 " + (d.returned - shown) + " hidden by Layers" : "");
+    if (S.selected) highlight(S.selected);
+  }
+  function layersChanged() { applyLayers(); drawPoints(); }
+
+  function renderLayers() {
+    const body = $("ly-body"); if (!body) return;
+    const chk = (label, get, set, swatch, note) => {
+      const cb = el("input", { type: "checkbox" }); cb.checked = get();
+      cb.addEventListener("change", () => { set(cb.checked); saveMapPrefs(); layersChanged(); });
+      return el("label", { class: "lg-row lg-toggle", title: note || "" }, cb, ...(swatch ? [el("i", { style: "background:" + swatch })] : []), label);
+    };
+    const flag = (key) => [() => S.show[key], (v) => { S.show[key] = v; }];
+    const setIn = (set, id) => [() => !set.has(id), (v) => { if (v) set.delete(id); else set.add(id); }];
+    const title = (t, sep) => el("div", { class: "lg-title" + (sep === false ? "" : " lg-sep") }, t);
+    const note = (t) => el("div", { class: "lg-note" }, t);
+    const rows = [title("IP dots (exact addresses)", false), chk("Show IP dots", ...flag("ip"))];
+    const ipSources = (S.sources || []).filter((s) => !ARC_SRC[s.id]);
+    if (ipSources.length) {
+      rows.push(note("Sources"));
+      for (const s of ipSources) rows.push(chk(s.name + (s.enabled ? "" : " (off in Sources)"), ...setIn(S.hideSrc, s.id)));
+    }
+    rows.push(note("Kinds"));
+    for (const c of CAT_PRIORITY) rows.push(chk(CAT[c], ...setIn(S.hideCat, c), COLOR[c]));
+    rows.push(title("Arcs"),
+      chk("From my sensors (exact attacker IP)", ...flag("obsArcs"), null, "Arcs from your own sensors and honeypots to where they are"),
+      note("Vendor maps: attacker area only, no IPs"),
+      chk("GreyNoise", ...flag("greynoise_map")), chk("Check Point", ...flag("checkpoint_map")), chk("Radware", ...flag("radware_map")),
+      title("Effects"), chk("Pulses on new events", ...flag("pulses")), chk("Sensor and home markers", ...flag("mySensors")),
+      title("Panels"), chk("Live ticker", ...flag("ticker")), chk("Top activity", ...flag("top")));
+    const all = el("button", { type: "button", class: "ghost small-btn" }, "Show everything");
+    all.addEventListener("click", () => { S.show = Object.assign({}, SHOW_DEFAULT); S.hideCat.clear(); S.hideSrc.clear(); saveMapPrefs(); layersChanged(); renderLayers(); });
+    const exact = el("button", { type: "button", class: "ghost small-btn", title: "Hide the vendor arcs that carry no IP addresses" }, "Exact IPs only");
+    exact.addEventListener("click", () => { for (const k of ["greynoise_map", "checkpoint_map", "radware_map"]) S.show[k] = false; saveMapPrefs(); layersChanged(); renderLayers(); });
+    rows.push(el("div", { class: "lg-sep ly-btns" }, all, exact));
+    body.replaceChildren(...rows);
+  }
+  function buildLayersControl() {
+    const ctl = L.control({ position: "topleft" });
+    ctl.onAdd = () => {
+      const box = el("details", { class: "legend layers" }, el("summary", {}, "Layers"), el("div", { id: "ly-body" }));
+      // the legend sits below this panel on the same side: fold it away while Layers is open so they never overlap
+      box.addEventListener("toggle", () => { if (box.open && S.legendBox) S.legendBox.open = false; });
+      L.DomEvent.disableClickPropagation(box); L.DomEvent.disableScrollPropagation(box);
+      return box;
+    };
+    ctl.addTo(S.map);
+    renderLayers();
+  }
+
   async function loadMap() {
     const p = new URLSearchParams();
     if ($("m-q").value.trim()) p.set("q", $("m-q").value.trim());
@@ -176,19 +260,8 @@
     let d;
     try { d = await api("/api/map?" + p); } catch (e) { $("m-count").textContent = e.message; return; }
     banner(d.unhealthy_sources, d.geoip_available);
-    S.layer.clearLayers(); S.markers.clear();
-    for (const pt of d.points) {
-      const cat = primaryCat(pt.categories);
-      const color = COLOR[cat] || "#8b949e";
-      const m = L.circleMarker([pt.lat, pt.lon], { renderer: S.dotRenderer, radius: 2.5 + pt.score / 30, color,
-        weight: pt.observed ? 2 : 1, fillColor: color, fillOpacity: pt.observed ? 0.85 : 0.45, opacity: 0.9 });
-      m.pt = pt; m.cat = cat;
-      m.on("click", (e) => { L.DomEvent.stopPropagation(e); pickAt(e.containerPoint); });
-      m.bindTooltip(pt.ip + " · " + (CAT[cat] || cat) + " · score " + pt.score);
-      m.addTo(S.layer); S.markers.set(pt.ip, m);
-    }
-    $("m-count").textContent = d.returned + " of " + d.total + " located IPs" + (d.truncated ? " (highest scores shown; raise the limit in Settings)" : "");
-    if (S.selected) highlight(S.selected);
+    S.points = d.points; S.mapInfo = { returned: d.returned, total: d.total, truncated: d.truncated };
+    drawPoints();
   }
 
   const PORT_NAMES = { 21: "FTP", 22: "SSH", 23: "Telnet", 25: "SMTP", 53: "DNS", 80: "HTTP", 110: "POP3", 123: "NTP",
@@ -239,6 +312,7 @@
     const legend = L.control({ position: "bottomleft" });
     legend.onAdd = () => {
       const box = el("details", { class: "legend" }, el("summary", {}, "Legend"));
+      S.legendBox = box;
       if (window.innerWidth >= 768) box.open = true;   // collapsed on phones so the map stays usable
       box.append(el("div", { class: "lg-title" }, "IP intelligence (dots)"));
       for (const c of CAT_PRIORITY) box.append(el("div", { class: "lg-row" }, el("i", { style: "background:" + COLOR[c] }), CAT[c]));
@@ -247,19 +321,12 @@
         el("div", { id: "lg-home", class: "lg-note" }),
         el("div", { class: "lg-title lg-sep" }, "Attack arcs (attacker area → target), last hour"),
         el("div", { id: "lg-arcs" }, el("div", { class: "lg-note" }, "Waiting for data…")));
-      const tog = (id, label, key) => {
-        const cb = el("input", { type: "checkbox", id });
-        cb.checked = S.show[key];
-        cb.addEventListener("change", () => { S.show[key] = cb.checked; applyLayers(); });
-        return el("label", { class: "lg-row lg-toggle" }, cb, label);
-      };
-      box.append(el("div", { class: "lg-title lg-sep" }, "Show"), tog("tg-ip", "IP dots", "ip"),
-        tog("tg-gn", "GreyNoise arcs", "greynoise_map"), tog("tg-cp", "Check Point arcs", "checkpoint_map"),
-        tog("tg-rw", "Radware arcs", "radware_map"));
+      box.append(el("div", { class: "lg-note lg-sep" }, "Switch layers on and off with the Layers button (top left)."));
       L.DomEvent.disableClickPropagation(box); L.DomEvent.disableScrollPropagation(box);
       return box;
     };
     legend.addTo(S.map);
+    buildLayersControl();
     const tick = L.control({ position: "bottomright" });
     tick.onAdd = () => {
       const box = el("div", { class: "ticker" }, el("div", { class: "tk-head" }, el("span", { id: "tk-mode", class: "chip" }, "LIVE"),
@@ -279,6 +346,7 @@
     };
     top.addTo(S.map);
     $("tk-replay").addEventListener("click", () => setReplay(!S.replay));
+    applyLayers();
   }
 
   function setHome(home) {
@@ -307,19 +375,24 @@
   }
 
   function animate(ev) {
-    if (!S.show.ip) return;
+    if (!S.show.ip || evHidden(ev)) return;
     tickerAdd(ev);
     // drawing is skipped when nobody can see it (background tab / other view) to save CPU on a Pi
     if (ev.lat == null || ev.lon == null || S.anim >= MAX_ANIM || S.view !== "map" || document.hidden) return;
     const color = COLOR[ev.category] || "#8b949e";
-    S.anim++;
-    const done = (layer, ms) => setTimeout(() => { layer.remove(); S.anim--; }, ms);
-    const pulse = L.marker([ev.lat, ev.lon], { interactive: false, keyboard: false,
-      icon: L.divIcon({ className: "pulse", html: "", iconSize: [22, 22] }) }).addTo(S.fx);
-    const pe = pulse.getElement(); if (pe) pe.style.setProperty("--c", color);
     const mine = ev.sensor_id ? S.mySensors.get(ev.sensor_id) : null;
     const dest = ev.sensor_id ? (mine && mine.lat != null ? mine : null) : S.home;
-    if (ev.observation_type === "direct_observation" && dest) {
+    const wantArc = S.show.obsArcs && ev.observation_type === "direct_observation" && dest;
+    if (!S.show.pulses && !wantArc) return;
+    const done = (layer, ms) => setTimeout(() => { layer.remove(); S.anim--; }, ms);
+    if (S.show.pulses) {
+      S.anim++;
+      const pulse = L.marker([ev.lat, ev.lon], { interactive: false, keyboard: false,
+        icon: L.divIcon({ className: "pulse", html: "", iconSize: [22, 22] }) }).addTo(S.fx);
+      const pe = pulse.getElement(); if (pe) pe.style.setProperty("--c", color);
+      done(pulse, 2400);
+    }
+    if (wantArc) {
       const line = L.polyline(arcPoints([ev.lat, ev.lon], [dest.lat, dest.lon]),
         { renderer: S.svg, color, weight: 2, opacity: 0.95, interactive: false, className: "arc" }).addTo(S.fx);
       const p = line.getElement();
@@ -327,13 +400,16 @@
         p.style.setProperty("--len", len); p.style.color = color; }
       S.anim++; done(line, 4000);
     }
-    done(pulse, 2400);
   }
 
   function applyLayers() {
-    for (const [layer, on] of [[S.layer, S.show.ip], [S.sensorLayer, S.show.greynoise_map]]) {
+    for (const [layer, on] of [[S.layer, S.show.ip], [S.sensorLayer, S.show.greynoise_map],
+                               [S.homeLayer, S.show.mySensors], [S.mySensorLayer, S.show.mySensors]]) {
       if (on && !S.map.hasLayer(layer)) layer.addTo(S.map);
       if (!on && S.map.hasLayer(layer)) layer.remove();
+    }
+    for (const [sel, key] of [[".ticker", "ticker"], [".top-panel", "top"]]) {
+      const e = document.querySelector(sel); if (e) e.classList.toggle("hidden", !S.show[key]);
     }
   }
 
@@ -967,6 +1043,7 @@
       sel.value = cur;
     }
     fillSourceSelect();
+    renderLayers();
     return d.sources;
   }
   async function loadSources() {

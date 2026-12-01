@@ -222,3 +222,11 @@ i.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
 .sn-acts button { padding: 2px 8px; margin: 0 2px 2px 0; font-size: 12px; }
 #sn-tbl th, #sn-tbl td { white-space: normal; }
 #sn-tbl .sn-acts { min-width: 150px; }
+
+/* map layers control */
+.layers { max-width: 260px; max-height: calc(100vh - 340px); min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.layers .lg-row { margin-top: 3px; }
+.layers .lg-toggle { cursor: pointer; }
+.layers .lg-title { font-weight: 600; margin-top: 8px; }
+.ly-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+@media (max-width: 767px) { .layers { max-width: 220px; max-height: calc(100vh - 300px); } }
