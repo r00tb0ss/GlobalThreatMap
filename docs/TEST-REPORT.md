@@ -1,4 +1,4 @@
-# Test report: Global Threat Intelligence Platform 1.7.4
+# Test report: Global Threat Intelligence Platform 1.8.0
 
 Date: 2026-11-18. Tested application version: **1.2.0** (release archives in `dist/`, checksums in `dist/SHA256SUMS`).
 1.1.0 added the Check Point and Radware arc sources; 1.2.0 adds the "What this IP is doing" panel, host details (reverse DNS, network blocks, neighbours), blocklist.de
@@ -39,7 +39,7 @@ fresh), and there is no real network interface or router in front of it.
 What *was* verified for ARM64: `pip download --only-binary --platform manylinux2014_aarch64` resolved every dependency for
 CPython 3.11, 3.12, 3.13 and (since 1.2.1) 3.14 (no source builds needed), and those wheels are bundled in the offline package.
 
-## Automated tests: 128 passed, 1 skipped, 0 failed (1.7.4)
+## Automated tests: 131 passed, 1 skipped, 0 failed (1.8.0)
 
 Run on Windows/Python 3.13 and on Ubuntu 26.04/Python 3.14 (1.2.1); 1.2.0 also on Ubuntu 24.04/Python 3.12.
 
@@ -111,6 +111,23 @@ no third-party URLs, vendored-file integrity. `shellcheck -S warning` is clean o
     replay). They now load at start and refresh every minute.
 21. Replay was on by default and labelled "last 24h", but replayed arcs only covered the last hour and looped. Live
     is now the default; replay is labelled as a loop of recorded data with its real time ranges.
+
+## 1.8.0: honeypot detail (sensor agent 1.2)
+
+End to end on Ubuntu 26.04.1, 2026-12-01. The agents ran as systemd services like a real honeypot sensor
+(`DynamicUser`, `LoadCredential`, Cowrie folder read-only via `BindReadOnlyPaths`). No bugs found.
+
+| Test | Result |
+|---|---|
+| Published v1.7.4 + agent 1.1 sending events | **Pass** |
+| Update to 1.8.0 through the dashboard (upload + `.sha256`) | **Pass**: schema 7, earlier events kept |
+| Old agent 1.1 still accepted by 1.8.0 | **Pass** |
+| Agent 1.2: failed logins, accepted login, 3 commands, a download, a tunnel request | **Pass**: pushed within 1.1 s, all five categories, details stored |
+| Failed logins merged per push with credentials (`root / toor (+1 more)`); commands kept as separate events | **Pass** |
+| Attacker command with HTML, escape codes and a tab | **Pass**: control characters removed, stored and served as plain text only |
+| 400-character command | **Pass**: capped at 200 |
+| Bare connection without a login; private source (192.168.0.1) | **Pass**: neither reported |
+| IP panel lists what the IP did ("Ran 3 command(s)... Recent: ...") | **Pass** |
 
 ## 1.7.4: sensor agent 1.1 warnings, working sensor service example
 
