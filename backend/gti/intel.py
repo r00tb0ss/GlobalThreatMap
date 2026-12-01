@@ -62,6 +62,10 @@ SOURCE_MEANING = {
     "cins": "Rated badly by CINS: it hit CINS Army sensors with scans or attack attempts.",
     "et_compromised": "Listed by Emerging Threats as a compromised host: likely an infected machine now used to attack others.",
     "abuseipdb": "Reported to AbuseIPDB by many independent users (high-confidence blacklist).",
+    "dshield": "Among the top attackers reported to the SANS Internet Storm Center (DShield) in the last days: firewalls "
+               "of at least 10 different networks logged scans or attacks from it. This includes some research "
+               "scanners, so on its own it is not proof of malicious intent.",
+    "threatfox": "Listed by abuse.ch ThreatFox as malware infrastructure (a command-and-control or payload server).",
 }
 
 # AbuseIPDB report categories (https://www.abuseipdb.com/categories)
@@ -188,7 +192,7 @@ def activity(indicators, events):
             continue
         if src in SOURCE_MEANING:
             text = SOURCE_MEANING[src]
-            if src == "feodo" and r.get("malware"):
+            if src in ("feodo", "threatfox") and r["category"] == "botnet_c2" and r.get("malware"):
                 text = (f"Runs a {r['malware']} botnet command-and-control (C2) server"
                         + (f" on port {r['port']}" if r.get("port") else "")
                         + ": computers infected with " + r["malware"] + " connect to it for commands.")
@@ -245,6 +249,10 @@ def short_activity(source, category, malware=None, port=None, tags=None, detail=
         return ", ".join(extra).capitalize()
     if source == "cins":
         return "Scanning / attacking CINS sensors"
+    if source == "dshield":
+        return "Scanning / attacking many networks (reported to DShield)"
+    if source == "threatfox":
+        return "Hosts malware payloads or infrastructure (ThreatFox)"
     if source == "abuseipdb":
         return "Reported for abuse by many AbuseIPDB users"
     return "Reported attacker"

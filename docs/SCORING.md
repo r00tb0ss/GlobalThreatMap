@@ -12,6 +12,8 @@ Evidence is a **source** (and, for sensors, a **category**). Each has a fixed we
 | Emerging Threats compromised | 60 |
 | CINS Army | 55 |
 | blocklist.de | 50 |
+| DShield (top attackers; includes some research scanners) | 45 |
+| abuse.ch ThreatFox (C2 and payload servers, confidence 50%+) | 75 |
 
 What your own sensors saw (local sensor and remote sensors/honeypots) is weighted by the kind of evidence:
 
@@ -43,6 +45,7 @@ item counts in full; every other item counts at **25%** (`CORRELATED_FACTOR`). T
 
 - the attacker-report lists: **blocklist.de, CINS, Emerging Threats, AbuseIPDB** (they share upstream reports; AbuseIPDB
   aggregates reports that blocklist.de also receives), and
+- **Feodo Tracker and ThreatFox** (both abuse.ch botnet-C2 data, which overlaps), and
 - all categories seen by **one sensor** (a honeypot that saw login attempts and commands from the same IP is one witness).
 
 Two different sensors, or a list and a sensor, are independent.

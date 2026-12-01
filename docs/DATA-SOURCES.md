@@ -16,6 +16,8 @@ Every record carries its source and an **observation type**:
 | CINS Army list | third-party report (reported attacker) | no | 3 h | dots, IP detail |
 | Emerging Threats compromised IPs | third-party report (compromised host) | no | 6 h | dots, IP detail |
 | AbuseIPDB blacklist | third-party report (reported attacker) | **yes**, free account at abuseipdb.com | 24 h | dots, IP detail, per-IP report lookups |
+| DShield (SANS Internet Storm Center) | third-party report: top attacking IPs from thousands of firewalls and sensors; only IPs seen in the last 3 days by at least 10 different targets | no | 6 h | dots, IP detail |
+| abuse.ch ThreatFox | third-party report: malware C2 and payload servers (IP:port, malware family), last 7 days, confidence 50% or more | **yes**, free Auth-Key from auth.abuse.ch (starts off; switches on when you save a key) | 1 h | dots, IP detail |
 | Local sensor (this host) | direct observation: SSH auth failures, UFW blocks from the systemd journal | no | 1 min | dots + arcs to your location |
 | GreyNoise global sensor network | sensor-network observation, attacker area to GreyNoise sensor, MITRE tactic | no | 1 min | arcs + sensor diamonds |
 | Remote sensors (yours) | direct observation by your other machines: SSH auth failures, firewall blocks, and from a Cowrie honeypot log: logins (tried and accepted, with credentials), commands, file downloads/uploads, tunnelling attempts | no (per-sensor token) | pushed every ~30 s | dots + arcs to each sensor |

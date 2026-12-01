@@ -25,7 +25,9 @@ def default_fetcher(feed_id, api_key):
     fid, _, tag = feed_id.partition(":")
     f = F.FEEDS[fid]
     url = f["tag_lists"][tag] if tag else f["url"]
-    req = urllib.request.Request(url, headers=F.request_headers(fid, api_key))
+    body = f.get("body")
+    req = urllib.request.Request(url, data=body.encode() if body else None, method=f.get("method", "GET"),
+                                 headers=F.request_headers(fid, api_key))
     with urllib.request.urlopen(req, timeout=30) as r:
         body = r.read(F.MAX_BODY + 1)
         gz = (r.headers.get("Content-Encoding") or "").lower() == "gzip"

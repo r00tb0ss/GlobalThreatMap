@@ -87,6 +87,84 @@ def parse_abuseipdb(body):
     return out
 
 
+def _unpad(ip):
+    """DShield sometimes zero-pads octets ("045.033.032.156"); ipaddress rejects those."""
+    parts = ip.split(".")
+    if len(parts) == 4 and all(p.isdigit() for p in parts):
+        return ".".join(str(int(p)) for p in parts)
+    return ip
+
+
+DSHIELD_MAX_AGE_DAYS = 3        # only IPs seen attacking in the last few days: this is "who is attacking now"
+DSHIELD_MIN_TARGETS = 10        # reported by at least this many different victims (filters one-off noise)
+
+
+def parse_dshield(body, today=None):
+    """SANS ISC / DShield `sources/attacks` JSON: [{"ip", "attacks" (distinct targets that reported it),
+    "count" (reports), "firstseen", "lastseen"}]. Keeps IPs seen recently by several targets."""
+    import datetime as _dt
+    data = json.loads(body)
+    if not isinstance(data, list):
+        raise ValueError("unexpected DShield format: not a list")
+    today = today or _dt.datetime.now(_dt.timezone.utc).date()
+    cutoff = today - _dt.timedelta(days=DSHIELD_MAX_AGE_DAYS)
+    out = []
+    for r in data:
+        if not isinstance(r, dict):
+            continue
+        ip = norm_ip(_unpad(str(r.get("ip", ""))))
+        try:
+            targets = int(r.get("attacks", 0))
+            last = _dt.date.fromisoformat(str(r.get("lastseen", ""))[:10])
+        except (TypeError, ValueError):
+            continue
+        if ip and targets >= DSHIELD_MIN_TARGETS and last >= cutoff:
+            out.append({"ip": ip, "category": "reported_attacker"})
+    return out
+
+
+THREATFOX_MIN_CONFIDENCE = 50   # ThreatFox rates each IOC 0-100; below this is too uncertain to show
+
+
+def parse_threatfox(body):
+    """abuse.ch ThreatFox `get_iocs` JSON. Keeps ip:port IOCs of reasonable confidence: botnet C2 servers become
+    "botnet_c2" (with malware family and port), other malware infrastructure (payload delivery) "reported_attacker"."""
+    data = json.loads(body)
+    if not isinstance(data, dict):
+        raise ValueError("unexpected ThreatFox format")
+    status = data.get("query_status")
+    if status == "no_result":
+        return []
+    if status != "ok":
+        raise ValueError("ThreatFox refused the request: " + str(status or data.get("error") or "unknown")[:80] +
+                         " (check the Auth-Key)")
+    rows = data.get("data")
+    if not isinstance(rows, list):
+        raise ValueError("unexpected ThreatFox format: no data list")
+    out = []
+    for r in rows:
+        if not isinstance(r, dict) or r.get("ioc_type") != "ip:port":
+            continue
+        ioc = str(r.get("ioc", ""))
+        host, _, port = ioc.rpartition(":")
+        ip = norm_ip(host.strip("[]"))
+        try:
+            conf = int(r.get("confidence_level", 100))
+            port = int(port)
+        except (TypeError, ValueError):
+            continue
+        if not ip or conf < THREATFOX_MIN_CONFIDENCE:
+            continue
+        rec = {"ip": ip, "category": "botnet_c2" if r.get("threat_type") == "botnet_cc" else "reported_attacker"}
+        if 0 < port < 65536:
+            rec["port"] = port
+        mal = r.get("malware_printable")
+        if isinstance(mal, str) and mal.strip() and mal.strip().lower() != "unknown malware":
+            rec["malware"] = mal.strip()[:40]
+        out.append(rec)
+    return out
+
+
 TACTICS = ("reconnaissance", "resource-development", "initial-access", "execution", "persistence",
            "privilege-escalation", "defense-evasion", "credential-access", "discovery", "lateral-movement",
            "collection", "command-and-control", "exfiltration", "impact")
@@ -252,6 +330,19 @@ FEEDS = {
     "abuseipdb": dict(name="AbuseIPDB blacklist", url="https://api.abuseipdb.com/api/v2/blacklist?limit=10000",
                       parse=parse_abuseipdb, weight=65, interval=24 * 3600, key="Key",
                       desc="Community-reported abusive IPs. Requires a free API key (rate limited)."),
+    "dshield": dict(name="DShield (SANS Internet Storm Center)",
+                    url="https://isc.sans.edu/api/sources/attacks/2000/?json",
+                    parse=parse_dshield, weight=45, interval=6 * 3600, key=None,
+                    desc="Top attacking IPs of the last days, reported by thousands of firewalls and sensors worldwide "
+                         "(only IPs seen in the last 3 days by at least 10 different targets). Includes some research "
+                         "scanners, so a listing alone is not proof of malice. No key required. Data from the SANS "
+                         "Internet Storm Center (isc.sans.edu), licence CC BY-NC-SA 4.0: personal and non-commercial use."),
+    "threatfox": dict(name="abuse.ch ThreatFox", url="https://threatfox-api.abuse.ch/api/v1/", method="POST",
+                      body='{"query": "get_iocs", "days": 7}',
+                      parse=parse_threatfox, weight=75, interval=3600, key="Auth-Key",
+                      desc="Malware command-and-control and payload servers (IP and port) shared in the last 7 days, with "
+                           "the malware family. Only IOCs rated 50% confidence or higher. Needs a free Auth-Key from "
+                           "auth.abuse.ch, which you paste here; the source switches on once a key is saved."),
     "local_sensor": dict(name="Local sensor (this host)", url=None, parse=None, weight=60, interval=60, key=None,
                          kind="sensor",
                          desc="SSH login failures and UFW firewall blocks seen by this machine's own logs. "
@@ -293,7 +384,8 @@ for _src in ("local_sensor", "remote_sensors"):
 # Sources that largely repeat each other: the attacker-report lists share upstream data (AbuseIPDB aggregates reports
 # that blocklist.de also receives). Inside a group only the strongest listing counts in full (scoring.CORRELATED_FACTOR).
 SCORE_GROUPS = {"blocklist_de": "attacker_reports", "cins": "attacker_reports",
-                "et_compromised": "attacker_reports", "abuseipdb": "attacker_reports"}
+                "et_compromised": "attacker_reports", "abuseipdb": "attacker_reports",
+                "feodo": "abusech_c2", "threatfox": "abusech_c2"}
 
 CATEGORIES = {   # id -> (label, observation type it comes from)
     "botnet_c2": "Botnet C2 server",
@@ -326,6 +418,8 @@ FLOW_KINDS = ("flows", "stream", "rwplay")   # sources that produce arcs (flows 
 def request_headers(feed_id, api_key):
     f = FEEDS[feed_id]
     h = {"User-Agent": "GlobalThreatIntel/1.0", "Accept": "application/json, text/plain", "Accept-Encoding": "gzip"}
+    if f.get("method") == "POST":
+        h["Content-Type"] = "application/json"
     if f["key"] and api_key:
         h[f["key"]] = api_key
     return h

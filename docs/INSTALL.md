@@ -87,7 +87,8 @@ application files (configuration and data are kept).
 
 There is **no database or cache server**: no PostgreSQL port, no Redis port. Data lives in SQLite under
 `/var/lib/global-threat-intel`. Outbound HTTPS (443) only, to: feodotracker.abuse.ch, lists.blocklist.de,
-cinsscore.com, rules.emergingthreats.net, api.abuseipdb.com (if enabled), threat-map.greynoise.io,
+cinsscore.com, rules.emergingthreats.net, api.abuseipdb.com (if enabled), isc.sans.edu (DShield),
+threatfox-api.abuse.ch (if you add a key), threat-map.greynoise.io,
 threatmap-api.checkpoint.com, livethreatmap.radware.com (which currently redirects to ltm-prod-api.radware.com),
 download.db-ip.com; when you open an IP (each switchable in Settings): your DNS resolver (reverse DNS),
 internetdb.shodan.io, api.greynoise.io, rdap.org and the registry it redirects to (rdap.arin.net, rdap.db.ripe.net,

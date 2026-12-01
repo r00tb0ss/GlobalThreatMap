@@ -82,6 +82,8 @@ and every item on screen says where it came from.
 | CINS Army | Poorly rated IPs from the CINS sensor network | no |
 | Emerging Threats | Compromised hosts | no |
 | AbuseIPDB | High-confidence blacklist and per-IP report details | **yes** (free account) |
+| DShield (SANS ISC) | Top attackers of the last days, reported by firewalls worldwide (CC BY-NC-SA: non-commercial use) | no |
+| abuse.ch ThreatFox | Malware command-and-control and payload servers with malware family | **yes** (free abuse.ch Auth-Key) |
 | GreyNoise threat map | Live sessions against GreyNoise honeypots, by MITRE tactic | no |
 | Check Point threat map | Live stream of detections with attack name/CVE | no |
 | Radware threat map | Attacks by type and country (a pre-scheduled playback, labelled as such) | no |
@@ -254,5 +256,5 @@ Licensed under the GNU General Public License v2.0 (see [LICENSE](LICENSE)).
 
 Bundled and used data and code: [Leaflet](https://leafletjs.com) (BSD-2-Clause),
 [Natural Earth](https://www.naturalearthdata.com) (public domain), and IP geolocation by
-[DB-IP](https://db-ip.com) (CC BY 4.0). Threat data belongs to its providers: abuse.ch, blocklist.de, CINS,
-Proofpoint Emerging Threats, AbuseIPDB, GreyNoise, Check Point and Radware. Follow each provider's terms of use.
+[DB-IP](https://db-ip.com) (CC BY 4.0). Threat data belongs to its providers: abuse.ch (Feodo Tracker, ThreatFox), blocklist.de, CINS,
+Proofpoint Emerging Threats, AbuseIPDB, the SANS Internet Storm Center (DShield, CC BY-NC-SA 4.0), GreyNoise, Check Point and Radware. Follow each provider's terms of use.
