@@ -1,4 +1,4 @@
-# Test report: Global Threat Intel 1.9.1
+# Test report: Global Threat Intel 1.9.2
 
 Date: 2026-11-18. Tested application version: **1.2.0** (release archives in `dist/`, checksums in `dist/SHA256SUMS`).
 1.1.0 added the Check Point and Radware arc sources; 1.2.0 adds the "What this IP is doing" panel, host details (reverse DNS, network blocks, neighbours), blocklist.de
@@ -39,7 +39,7 @@ fresh), and there is no real network interface or router in front of it.
 What *was* verified for ARM64: `pip download --only-binary --platform manylinux2014_aarch64` resolved every dependency for
 CPython 3.11, 3.12, 3.13 and (since 1.2.1) 3.14 (no source builds needed), and those wheels are bundled in the offline package.
 
-## Automated tests: 150 passed, 1 skipped, 0 failed (1.9.1)
+## Automated tests: 150 passed, 1 skipped, 0 failed (1.9.2)
 
 Run on Windows/Python 3.13 and on Ubuntu 26.04/Python 3.14 (1.2.1); 1.2.0 also on Ubuntu 24.04/Python 3.12.
 
@@ -111,6 +111,20 @@ no third-party URLs, vendored-file integrity. `shellcheck -S warning` is clean o
     replay). They now load at start and refresh every minute.
 21. Replay was on by default and labelled "last 24h", but replayed arcs only covered the last hour and looped. Live
     is now the default; replay is labelled as a loop of recorded data with its real time ranges.
+
+## 1.9.2: globe icon, one name (Global Threat Intel), phone legend fix
+
+Ubuntu 26.04.1, 2026-12-01: the published v1.9.1 installed fresh, a remote sensor sending, then updated to 1.9.2 through
+the dashboard upload. No bugs found.
+
+| Check | Result |
+|---|---|
+| Update 1.9.1 -> 1.9.2 | PASS: earlier sensor events kept; the sensor is still accepted afterwards |
+| `favicon.svg`, `favicon-32.png`, `apple-touch-icon.png` | PASS: served without login with image content types (404 on 1.9.1 before the update) |
+| Page markup and content security policy | PASS: tab icon, top-bar icon and sign-in logo linked; `img-src 'self'` allows them; sign-in page shows the globe in the browser |
+| Names | PASS: service description, `gti health` header, scripts and units say "Global Threat Intel"; no old name left |
+| Update source | PASS: `GTI_UPDATE_REPO` still `r00tb0ss/GlobalThreatMap` |
+| Phone layout (390 px, during the website screenshots) | PASS: icon in the top bar; Legend above the map credits |
 
 ## 1.9.1: every source on the capped map, one Live feed row per attacker session
 
