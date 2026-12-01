@@ -1,4 +1,4 @@
-# Test report: Global Threat Intel 1.9.2
+# Test report: Global Threat Intel 1.9.3
 
 Date: 2026-11-18. Tested application version: **1.2.0** (release archives in `dist/`, checksums in `dist/SHA256SUMS`).
 1.1.0 added the Check Point and Radware arc sources; 1.2.0 adds the "What this IP is doing" panel, host details (reverse DNS, network blocks, neighbours), blocklist.de
@@ -39,7 +39,7 @@ fresh), and there is no real network interface or router in front of it.
 What *was* verified for ARM64: `pip download --only-binary --platform manylinux2014_aarch64` resolved every dependency for
 CPython 3.11, 3.12, 3.13 and (since 1.2.1) 3.14 (no source builds needed), and those wheels are bundled in the offline package.
 
-## Automated tests: 150 passed, 1 skipped, 0 failed (1.9.2)
+## Automated tests: 153 passed, 1 skipped, 0 failed (1.9.3)
 
 Run on Windows/Python 3.13 and on Ubuntu 26.04/Python 3.14 (1.2.1); 1.2.0 also on Ubuntu 24.04/Python 3.12.
 
@@ -111,6 +111,24 @@ no third-party URLs, vendored-file integrity. `shellcheck -S warning` is clean o
     replay). They now load at start and refresh every minute.
 21. Replay was on by default and labelled "last 24h", but replayed arcs only covered the last hour and looped. Live
     is now the default; replay is labelled as a loop of recorded data with its real time ranges.
+
+## 1.9.3: `gti resize` after adding or removing RAM
+
+Ubuntu 26.04.1 (15,948 MB RAM), 2026-12-01: the published v1.9.2 installed fresh and updated to 1.9.3 with
+`gti update`, then set to the values the installer writes on a 2 GB machine. One bug found and fixed before release:
+the "installed with profile" line printed an empty name (a sed back-reference written as a control byte); a test now
+checks every script for stray control characters.
+
+| Check | Result |
+|---|---|
+| `gti resize --check` | PASS: shows 400M -> 1536M, 10,000 -> 100,000 IPs, 100 -> 500 events, "installed with profile 2gb"; changes nothing |
+| No terminal, no `--yes` | PASS: refuses, nothing changed |
+| `gti resize --yes` (more RAM) | PASS: service MemoryMax 1536M, MemoryHigh 85%; the dashboard reports 100,000 IPs per source and 500 events; comment updated; both files backed up with the old values; gti.env keeps 640 root:gti; data kept |
+| Second run | PASS: "Already sized for this machine. Nothing to change." |
+| Hand-edited MemoryMax | PASS: pointed out before anything is replaced |
+| Less RAM (fake 4 GB `/proc/meminfo`) | PASS: profile 4gb applied: 512M, 20,000 IPs, 200 events |
+| Dashboard fails to restart (forced) | PASS: failure reported, gti.env and the drop-in restored byte for byte; healthy again once the fault is removed |
+| shellcheck on the installed script | PASS |
 
 ## 1.9.2: globe icon, one name (Global Threat Intel), phone legend fix
 
