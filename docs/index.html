@@ -1,0 +1,399 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-2.0-only · Global Threat Intel project site (GitHub Pages, served from /docs) -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Global Threat Intel — self-hosted live threat map and IP intelligence</title>
+<meta name="description" content="Global Threat Intel is a self-hosted, live cyber-threat map and IP-intelligence dashboard for a Raspberry Pi or Ubuntu server. Live attack arcs, about 40,000 malicious IPs from free feeds, one-click investigation of any IP, and your own honeypots and web servers as sensors that report attacks with the real attacker IP.">
+<meta property="og:title" content="Global Threat Intel">
+<meta property="og:description" content="Self-hosted live threat map and IP intelligence. Watch attacks worldwide, investigate every attacker, and turn your own honeypots into sensors.">
+<meta property="og:image" content="https://r00tb0ss.github.io/GlobalThreatMap/images/banner.png">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="images/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="images/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#070c18; --bg2:#0b1322; --panel:#0f192b; --border:#1b2840; --border2:#27385a;
+    --text:#e2e8f0; --muted:#8b9bb6; --dim:#5b6b88; --accent:#38d9ff; --accent2:#0ea5e9;
+    --green:#22c55e; --red:#ff4d6d; --amber:#ffa94d; --violet:#c77dff; --yellow:#ffd43b;
+    --mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
+    --maxw:1120px;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+  a{color:var(--accent);text-decoration:none}a:hover{color:#8be9ff}
+  .wrap{max-width:var(--maxw);margin:0 auto;padding:0 20px}
+  img{max-width:100%;display:block;height:auto}
+  code,kbd{font-family:var(--mono);font-size:.9em}
+  h1,h2,h3,h4{line-height:1.2;letter-spacing:-.02em}
+  /* nav */
+  .nav{position:sticky;top:0;z-index:10;background:rgba(7,12,24,.84);backdrop-filter:blur(10px);border-bottom:1px solid var(--border)}
+  .nav .wrap{display:flex;align-items:center;gap:20px;height:62px}
+  .logo{font-size:19px;font-weight:700;display:flex;align-items:center;gap:10px;color:var(--text)}
+  .logo img{width:30px;height:30px}
+  .logo b{color:var(--accent);font-weight:700}
+  .nav nav{margin-left:auto;display:flex;gap:22px;font-size:14px}
+  .nav nav a{color:var(--muted)}.nav nav a:hover{color:var(--text)}
+  .nav .gh{background:var(--accent2);color:#fff;padding:7px 14px;border-radius:8px;font-weight:600;font-size:14px;white-space:nowrap}
+  .nav .gh:hover{background:#0284c7;color:#fff}
+  @media(max-width:860px){.nav nav{display:none}.nav .gh{margin-left:auto}}
+  /* hero */
+  .hero{padding:56px 0 30px;background:radial-gradient(1000px 460px at 50% -8%,rgba(56,217,255,.14),transparent 70%)}
+  .hero-top{display:grid;grid-template-columns:1.25fr .75fr;gap:30px;align-items:center}
+  .hero-logo{filter:drop-shadow(0 0 40px rgba(56,217,255,.25));max-width:380px;margin:0 auto}
+  .pill{display:inline-flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--border2);border-radius:999px;padding:5px 14px;font-size:13px;color:var(--muted);margin-bottom:20px}
+  .pill .dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green)}
+  .hero h1{font-size:clamp(34px,5.4vw,56px);font-weight:800;margin:0 0 18px}
+  .hero h1 .g{background:linear-gradient(90deg,#38d9ff,#c77dff);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .hero p.lead{font-size:clamp(17px,2.2vw,20px);color:var(--muted);margin:0 0 26px;max-width:640px}
+  .cta{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+  .btn{padding:12px 22px;border-radius:10px;font-weight:600;font-size:15px;border:1px solid var(--border2);background:var(--panel);color:var(--text)}
+  .btn:hover{border-color:var(--accent);color:var(--text)}
+  .btn.primary{background:var(--accent2);border-color:var(--accent2);color:#fff}.btn.primary:hover{background:#0284c7;color:#fff}
+  .sub{color:var(--dim);font-size:13px}
+  .shot{border:1px solid var(--border2);border-radius:14px;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.55);background:var(--bg2)}
+  .hero .shot{margin-top:40px}
+  figure{margin:0}
+  figcaption{color:var(--dim);font-size:13px;margin-top:10px}
+  @media(max-width:860px){.hero-top{grid-template-columns:1fr}.hero-logo{max-width:240px;order:-1}}
+  /* sections */
+  section{padding:56px 0}
+  .eyebrow{color:var(--accent);font-weight:600;font-size:13px;letter-spacing:2px;text-transform:uppercase;margin:0 0 10px}
+  h2.title{font-size:clamp(26px,4vw,38px);margin:0 0 14px;font-weight:800}
+  .lead2{color:var(--muted);font-size:18px;max-width:780px;margin:0 0 8px}
+  .feature{display:grid;grid-template-columns:.9fr 1.1fr;gap:40px;align-items:center;margin:56px 0}
+  .feature.flip .ftext{order:2}
+  .feature h3{font-size:24px;margin:0 0 12px}
+  .feature p{color:var(--muted);margin:0 0 14px}
+  .feature ul{margin:0;padding-left:18px;color:var(--muted)}
+  .feature ul li{margin:6px 0}
+  .feature ul b{color:var(--text)}
+  .tag{display:inline-block;background:var(--panel);border:1px solid var(--border2);border-radius:6px;padding:2px 9px;font-size:12px;color:var(--accent);margin-bottom:12px;font-weight:600}
+  .tag.obs{color:var(--red);border-color:rgba(255,77,109,.5)}
+  .feature.wide{grid-template-columns:1fr;gap:26px}
+  .wide-text{display:grid;grid-template-columns:1fr 1fr;gap:10px 40px}
+  .shot.narrow{max-width:300px;margin:0 auto}
+  @media(max-width:860px){.feature{grid-template-columns:1fr;gap:20px}.feature.flip .ftext{order:0}.wide-text{grid-template-columns:1fr}}
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:28px}
+  @media(max-width:860px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:20px}
+  .card .ic{width:38px;height:38px;border-radius:9px;display:grid;place-items:center;background:rgba(56,217,255,.12);color:var(--accent);margin-bottom:12px}
+  .card .ic svg{width:20px;height:20px}
+  .card h4{margin:0 0 6px;font-size:16px}
+  .card p{margin:0;color:var(--muted);font-size:14px}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;text-align:center}
+  @media(max-width:760px){.stats{grid-template-columns:repeat(2,1fr)}}
+  .stat b{display:block;font-size:30px;font-weight:800;font-family:var(--mono);color:var(--accent)}
+  .stat span{color:var(--muted);font-size:13px}
+  .duo{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:28px}
+  @media(max-width:860px){.duo{grid-template-columns:1fr}}
+  .phone{display:grid;grid-template-columns:300px 1fr;gap:40px;align-items:center}
+  .phone .shot{border-radius:26px;max-width:300px}
+  @media(max-width:860px){.phone{grid-template-columns:1fr}.phone .shot{margin:0 auto}}
+  /* tables */
+  .rt-wrap{overflow-x:auto;margin-top:26px;border:1px solid var(--border);border-radius:12px}
+  .rt{width:100%;border-collapse:collapse;font-size:14px;min-width:640px}
+  .rt th,.rt td{padding:11px 16px;text-align:left;border-bottom:1px solid var(--border);vertical-align:top}
+  .rt th{color:var(--dim);font-size:12px;letter-spacing:1px;text-transform:uppercase}
+  .rt tr:last-child td{border-bottom:0}.rt td{color:var(--muted)}.rt td b{color:var(--text)}
+  .yes{color:var(--amber);font-weight:600}.no{color:var(--green)}
+  /* install */
+  .install{background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:26px;margin-top:24px}
+  .install h3{margin:0 0 6px;font-size:18px}
+  pre{background:#040810;border:1px solid var(--border);border-radius:10px;padding:16px;overflow:auto;font-family:var(--mono);font-size:13.5px;color:#cbd5e1;margin:12px 0}
+  pre .c{color:#5b6b88}
+  .note{color:var(--dim);font-size:13px}
+  .callout{margin-top:16px;padding:14px 16px;background:rgba(56,217,255,.06);border:1px solid var(--border2);border-radius:9px;color:var(--muted);font-size:14px}
+  .callout b{color:var(--text)}
+  ol.steps{color:var(--muted);padding-left:20px}ol.steps li{margin:8px 0}ol.steps b{color:var(--text)}
+  footer{border-top:1px solid var(--border);padding:34px 0;color:var(--dim);font-size:13px;text-align:center}
+  footer a{color:var(--muted)}
+  footer p{margin:6px 0}
+  .divider{height:1px;background:linear-gradient(90deg,transparent,var(--border),transparent)}
+</style>
+</head>
+<body>
+
+<div class="nav"><div class="wrap">
+  <a class="logo" href="#"><img src="images/favicon.svg" alt=""><span>Global Threat <b>Intel</b></span></a>
+  <nav>
+    <a href="#features">Features</a>
+    <a href="#sensors">Honeypots &amp; sensors</a>
+    <a href="#investigate">Investigate</a>
+    <a href="#sources">Sources</a>
+    <a href="#security">Security</a>
+    <a href="#install">Install</a>
+  </nav>
+  <a class="gh" href="https://github.com/r00tb0ss/GlobalThreatMap">GitHub</a>
+</div></div>
+
+<header class="hero"><div class="wrap">
+  <div class="hero-top">
+    <div>
+      <span class="pill"><span class="dot"></span>Self-hosted · no cloud · no API keys needed · open source (GPL-2.0)</span>
+      <h1>Watch the world's attacks live.<br><span class="g">Investigate every attacker.</span></h1>
+      <p class="lead">Global Threat Intel is a live cyber-threat map and IP-intelligence dashboard that runs on your own
+        Ubuntu server or Raspberry Pi. It draws attacks around the world as they happen, plots about 40,000 known-malicious
+        IPs from free feeds, explains what any of them is doing in one click, and turns your own honeypots and web
+        servers into sensors that report attacks with the real attacker's IP.</p>
+      <div class="cta">
+        <a class="btn primary" href="#install">Install in one command</a>
+        <a class="btn" href="https://github.com/r00tb0ss/GlobalThreatMap/releases/latest">Latest release</a>
+        <a class="btn" href="#features">Tour the features</a>
+      </div>
+      <div class="sub">Ubuntu Server 24.04+ (x86-64, ARM64) · Raspberry Pi OS 64-bit · viewed from any browser on your network</div>
+    </div>
+    <img class="hero-logo" src="images/logo.png" alt="Global Threat Intel logo: a glowing wireframe globe with the name on a banner" width="512" height="512">
+  </div>
+  <figure class="shot"><img src="images/map.png" alt="The live threat map: coloured IP dots worldwide, attack arcs, the legend, Top activity and the live ticker" width="1600" height="1000"></figure>
+</div></header>
+
+<section id="overview"><div class="wrap">
+  <div class="stats">
+    <div class="stat"><b>1</b><span>command to install</span></div>
+    <div class="stat"><b>~40k</b><span>malicious IPs on the map</span></div>
+    <div class="stat"><b>12</b><span>data sources (10 need no key)</span></div>
+    <div class="stat"><b>0</b><span>cloud services: 100% yours</span></div>
+  </div>
+</div></section>
+
+<div class="divider"></div>
+
+<section id="features"><div class="wrap">
+  <p class="eyebrow">What it does</p>
+  <h2 class="title">A live picture of who is attacking, and what they do</h2>
+  <p class="lead2">Every item on screen says where it came from, and whether it was <b>observed</b> by a machine of yours or
+    <b>reported</b> by a third party. A blocklist entry is never shown as proof that an IP did something specific.</p>
+
+  <div class="feature">
+    <div class="ftext">
+      <span class="tag">Live map</span>
+      <h3>Attacks drawn as they happen</h3>
+      <p>Animated arcs from the attacker's area to the target, coloured by type, from three public vendor threat maps,
+        plus arcs that end at your own sensors.</p>
+      <ul>
+        <li><b>GreyNoise</b>: sessions against its global honeypots, by MITRE ATT&amp;CK tactic</li>
+        <li><b>Check Point ThreatCloud</b>: live detections with the attack name and CVE</li>
+        <li><b>Radware</b>: attacks by type (a labelled playback)</li>
+        <li><b>Dots</b>: known-malicious IPs, coloured by what they are (botnet C2, reported attacker, compromised host, …)</li>
+        <li><b>Top activity</b>: top origins and targets, top exploits with CVEs, attacks on AI software</li>
+      </ul>
+    </div>
+    <figure class="shot narrow"><img src="images/top-activity.png" alt="Top activity panel: attack origins, most-targeted countries and top exploits with CVE numbers" loading="lazy"></figure>
+  </div>
+
+  <div class="feature flip">
+    <div class="ftext">
+      <span class="tag">Layers</span>
+      <h3>Show exactly what you want</h3>
+      <p>The Layers panel switches each source and each kind of event on or off: IP dots, your sensors' arcs, each vendor
+        map, pulses and panels. <b>Exact IPs only</b> hides everything that has no attacker IP in one click.
+        Choices are remembered per browser.</p>
+      <p>When the map is full (5,000 dots by default), every source still gets its share, so a low-weighted list is
+        never squeezed off the map.</p>
+    </div>
+    <figure class="shot"><img src="images/layers.png" alt="The Layers panel open on the map, with a switch for every source and event type" loading="lazy"></figure>
+  </div>
+</div></section>
+
+<div class="divider"></div>
+
+<section id="sensors"><div class="wrap">
+  <p class="eyebrow">Your own sensors</p>
+  <h2 class="title">Your honeypots and servers report the real attacker</h2>
+  <p class="lead2">Vendor maps never publish attacker IPs. Your own machines can. A small agent (one Python file, no
+    dependencies) runs on a honeypot, a VPS, a Pi or a web server and pushes what it sees within seconds.</p>
+
+  <div class="feature wide">
+    <div class="ftext">
+      <span class="tag obs">Observed here</span>
+      <h3>Cowrie honeypot sessions, command by command</h3>
+      <ul class="wide-text">
+        <li><b>Failed logins</b> with the usernames and passwords tried, told apart as <b>SSH</b> or <b>Telnet</b></li>
+        <li><b>Accepted logins</b>: the attacker now believes it has a shell</li>
+        <li><b>Every command typed</b>, <b>files downloaded</b> (URL and SHA-256) and <b>tunnelling attempts</b></li>
+        <li>One attacker's burst becomes <b>one session row</b> in the Live feed ("Telnet session: logged in as admin /
+          admin, ran 13 commands, 1 download"), expandable to every step</li>
+        <li>Attacker text is only ever shown as plain text, never as HTML</li>
+      </ul>
+    </div>
+    <figure class="shot"><img src="images/live-attacks.png" alt="Live feed showing a Telnet honeypot session expanded: failed logins, the accepted login and every command a Mirai-style bot ran" loading="lazy">
+      <figcaption>Honeypot and web-server rows in these screenshots are example data on reserved documentation addresses
+        (RFC 5737). Everything else is live public data.</figcaption></figure>
+  </div>
+
+  <div class="feature flip">
+    <div class="ftext">
+      <span class="tag obs">Web exploits</span>
+      <h3>Exploit attempts against your web servers</h3>
+      <p>Point the agent at an nginx or Apache access log with <code>--web-log</code>. Requests matching about 30 known
+        exploits are reported with their <b>CVE</b> and the real client IP: Log4Shell (including obfuscated forms),
+        Shellshock, Spring4Shell, PHPUnit, Confluence, Citrix, Fortinet, F5, Ivanti, Exchange ProxyShell and more, plus
+        generic SQL injection, command injection and path traversal. Normal traffic is never sent.</p>
+      <p>Each sensor shows its status, last contact and event count, has its own revocable token, and draws arcs to its
+        location on the map.</p>
+    </div>
+    <figure class="shot"><img src="images/sensors.png" alt="Settings, Sensors: two remote sensors online with last-seen time, event count, location and token controls" loading="lazy"></figure>
+  </div>
+
+  <div class="install">
+    <h3>Add a sensor in two minutes</h3>
+    <p class="note">On the dashboard: Settings → Sensors → Add sensor, copy the token. On the sensor machine:</p>
+<pre><span class="c"># download the agent from your own dashboard</span>
+curl -fsS -o /opt/gti-sensor-agent.py http://DASHBOARD:8080/gti-sensor-agent.py
+<span class="c"># SSH failures and firewall blocks from the journal, plus a Cowrie log and a web log</span>
+sudo python3 /opt/gti-sensor-agent.py --url http://DASHBOARD:8080 --token-file /etc/gti-sensor.token \
+     --cowrie-log /var/lib/cowrie/log/cowrie.json --web-log /var/log/nginx/access.log</pre>
+    <p class="note">A hardened systemd service for it (dynamic user, token as a credential, read-only log access, Cowrie in
+      Docker) is in <a href="https://github.com/r00tb0ss/GlobalThreatMap/blob/main/docs/INSTALL.md">INSTALL.md</a>.</p>
+  </div>
+</div></section>
+
+<div class="divider"></div>
+
+<section id="investigate"><div class="wrap">
+  <p class="eyebrow">One click</p>
+  <h2 class="title">Investigate any IP</h2>
+  <p class="lead2">Click a dot, a ticker row or a feed row. The panel pulls together everything known about the address,
+    and says where each fact came from.</p>
+
+  <div class="feature">
+    <div class="ftext">
+      <ul>
+        <li><b>Host</b>: verified reverse DNS, region, network block, operator, network type, and how many other listed
+          IPs share its /24 and its ASN</li>
+        <li><b>What this IP is doing</b>: botnet C2 for a named malware family, services it was reported attacking, what
+          it did to your sensors (credentials, commands, downloads, exploits)</li>
+        <li><b>Exposed services</b> (Shodan InternetDB): open ports, software, known CVEs</li>
+        <li><b>Internet scanning</b> (GreyNoise): mass scanner or not, benign or malicious, actor</li>
+        <li><b>Registry record</b> (RDAP/WHOIS): owner, range and the abuse contact to report to</li>
+        <li><b>AbuseIPDB reports</b> (optional, free key)</li>
+        <li><b>The score, explained</b>: every source's weight, repeat bonus, and which overlapping lists were counted at 25%</li>
+      </ul>
+    </div>
+    <figure class="shot"><img src="images/ip-detail.png" alt="IP detail panel for a QakBot command-and-control server: score, host, network, what it is doing and exposed services" loading="lazy"></figure>
+  </div>
+
+  <div class="duo">
+    <figure class="shot"><img src="images/live-feed.png" alt="Live feed, IP listings: each new malicious IP with what it is doing and its source" loading="lazy"></figure>
+    <figure class="shot"><img src="images/analytics.png" alt="Analytics: listings by source, category and country over time" loading="lazy"></figure>
+  </div>
+  <p class="note" style="margin-top:10px">Left: every new listing with what the IP is doing. Right: analytics by source,
+    category and country.</p>
+</div></section>
+
+<div class="divider"></div>
+
+<section id="sources"><div class="wrap">
+  <p class="eyebrow">Data</p>
+  <h2 class="title">Free sources, honestly labelled</h2>
+  <p class="lead2">Most sources need no account at all. Stale or failing sources are flagged and never shown as live.</p>
+  <div class="rt-wrap"><table class="rt">
+    <tr><th>Source</th><th>What it adds</th><th>Key</th></tr>
+    <tr><td><b>abuse.ch Feodo Tracker</b></td><td>Botnet command-and-control servers, malware family, C2 port</td><td class="no">no</td></tr>
+    <tr><td><b>abuse.ch ThreatFox</b></td><td>Malware C2 and payload servers with malware family</td><td class="yes">free Auth-Key</td></tr>
+    <tr><td><b>blocklist.de</b></td><td>IPs reported by fail2ban users, with the service attacked</td><td class="no">no</td></tr>
+    <tr><td><b>CINS Army</b></td><td>Poorly rated IPs from the CINS sensor network</td><td class="no">no</td></tr>
+    <tr><td><b>Emerging Threats</b></td><td>Compromised hosts</td><td class="no">no</td></tr>
+    <tr><td><b>DShield (SANS ISC)</b></td><td>Top attackers of the last days, reported by firewalls worldwide (CC BY-NC-SA)</td><td class="no">no</td></tr>
+    <tr><td><b>AbuseIPDB</b></td><td>High-confidence blacklist and per-IP report details</td><td class="yes">free key</td></tr>
+    <tr><td><b>GreyNoise threat map</b></td><td>Live sessions against GreyNoise honeypots, by MITRE tactic</td><td class="no">no</td></tr>
+    <tr><td><b>Check Point threat map</b></td><td>Live detections with attack name and CVE</td><td class="no">no</td></tr>
+    <tr><td><b>Radware threat map</b></td><td>Attacks by type and country (a labelled playback)</td><td class="no">no</td></tr>
+    <tr><td><b>Local sensor</b></td><td>SSH failures and firewall blocks against the dashboard machine itself</td><td class="no">no</td></tr>
+    <tr><td><b>Remote sensors</b></td><td>Your honeypots, servers and Pis: logins, commands, downloads, exploits, with real IPs</td><td class="no">no</td></tr>
+  </table></div>
+  <div class="duo">
+    <figure class="shot"><img src="images/sources.png" alt="Sources page: every source with status, last update, record count and key field" loading="lazy"></figure>
+    <figure class="shot"><img src="images/update.png" alt="Settings, Updates: installed version, update check and manual update upload" loading="lazy"></figure>
+  </div>
+  <p class="note" style="margin-top:10px">Left: each source's status, record count and schedule. Right: checksum-verified
+    updates from GitHub, backed up first and rolled back on failure.</p>
+</div></section>
+
+<div class="divider"></div>
+
+<section id="security"><div class="wrap">
+  <p class="eyebrow">Built carefully</p>
+  <h2 class="title">Secure by default, light enough for a Pi</h2>
+  <div class="grid">
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div>
+      <h4>No default credentials</h4><p>The administrator is created with a one-time setup token. scrypt passwords, strict session cookies, CSRF and origin checks, login throttling.</p></div>
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/></svg></div>
+      <h4>Sandboxed service</h4><p>Unprivileged user, read-only system, no capabilities, syscall filter. Strict content security policy: the browser talks to nothing but your server.</p></div>
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h4l3-7 4 14 3-7h2"/></svg></div>
+      <h4>Light</h4><p>One Python process and SQLite. No PostgreSQL, Redis, Node.js or GPU. Measured 46 MB of RAM at steady state on the 4 GB profile.</p></div>
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg></div>
+      <h4>Safe updates</h4><p>Daily check, SHA-256 verified, backed up first, health-checked and rolled back automatically if anything fails.</p></div>
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg></div>
+      <h4>Offline install</h4><p>An offline package bundles every Python wheel (x86-64 and ARM64) and the GeoIP data: no internet needed on the target.</p></div>
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z"/><path d="M2 12h20"/></svg></div>
+      <h4>Optional HTTPS</h4><p><code>sudo gti https enable</code> adds Caddy with a local certificate authority, and sensors can trust it with one file.</p></div>
+  </div>
+
+  <div class="phone" style="margin-top:48px">
+    <figure class="shot"><img src="images/mobile.png" alt="The dashboard on a phone: map with Top activity, Layers and the live ticker" loading="lazy"></figure>
+    <div>
+      <h3 style="font-size:24px;margin:0 0 12px">On your phone too</h3>
+      <p style="color:var(--muted)">The dashboard works on desktop, tablet and phone: collapsible panels, a full-screen map and
+        a touch-friendly investigation panel.</p>
+      <p style="color:var(--muted)">Expose it only to your LAN or over a VPN; the installer never opens firewall ports for you.</p>
+    </div>
+  </div>
+</div></section>
+
+<div class="divider"></div>
+
+<section id="install"><div class="wrap">
+  <p class="eyebrow">Get started</p>
+  <h2 class="title">Up and running in minutes</h2>
+  <p class="lead2">The installer checks the system, installs what is missing, sets memory limits for your hardware,
+    downloads the GeoIP data, starts a hardened service and prints the dashboard address with a one-time setup token.</p>
+  <div class="install">
+    <h3>From the repository</h3>
+<pre>git clone https://github.com/r00tb0ss/GlobalThreatMap.git
+cd GlobalThreatMap
+sudo ./install.sh</pre>
+    <h3 style="margin-top:20px">Or from a release (checksum-verified)</h3>
+<pre><span class="c"># download global-threat-intel-&lt;version&gt;.tar.gz and its .sha256 from the latest release, then:</span>
+sha256sum -c global-threat-intel-*.tar.gz.sha256
+tar -xzf global-threat-intel-*.tar.gz &amp;&amp; cd global-threat-intel-*/
+sudo ./install.sh</pre>
+    <ol class="steps">
+      <li>Open the printed address from another device on your network.</li>
+      <li>Enter the <b>setup token</b> and create your administrator account (12+ character password; there are no defaults).</li>
+      <li>The free sources fill the map within a few minutes. Optionally add AbuseIPDB and ThreatFox keys on the Sources page.</li>
+      <li>Optionally add your <b>sensors</b> under Settings → Sensors.</li>
+    </ol>
+    <div class="callout"><b>Tested:</b> install, update, rollback, backup/restore and uninstall end to end on Ubuntu 24.04
+      and 26.04 (x86-64). <b>Raspberry Pi / ARM64 is supported by design but not yet tested on hardware.</b> The
+      <a href="https://github.com/r00tb0ss/GlobalThreatMap/blob/main/docs/TEST-REPORT.md">test report</a> lists exactly what was tested.</div>
+  </div>
+
+  <div class="grid">
+    <div class="card"><h4><a href="https://github.com/r00tb0ss/GlobalThreatMap/blob/main/docs/INSTALL.md">Install guide</a></h4><p>Requirements, Raspberry Pi notes, ports, HTTPS, remote sensors and Cowrie in Docker.</p></div>
+    <div class="card"><h4><a href="https://github.com/r00tb0ss/GlobalThreatMap/blob/main/docs/DATA-SOURCES.md">Data sources</a></h4><p>Exactly what each source means and every field in the IP panel.</p></div>
+    <div class="card"><h4><a href="https://github.com/r00tb0ss/GlobalThreatMap/blob/main/docs/SCORING.md">Scoring</a></h4><p>How scores and confidence are calculated, with worked examples.</p></div>
+    <div class="card"><h4><a href="https://github.com/r00tb0ss/GlobalThreatMap/blob/main/docs/OPERATIONS.md">Operations</a></h4><p>Updates, backup and restore, uninstall, configuration.</p></div>
+    <div class="card"><h4><a href="https://github.com/r00tb0ss/GlobalThreatMap/blob/main/docs/SECURITY.md">Security model</a></h4><p>Authentication, sandboxing, what the browser may load.</p></div>
+    <div class="card"><h4><a href="https://github.com/r00tb0ss/GlobalThreatMap/blob/main/docs/TROUBLESHOOTING.md">Troubleshooting</a></h4><p>Common problems and their fixes, including sensors that send nothing.</p></div>
+  </div>
+</div></section>
+
+<footer><div class="wrap">
+  <p><a href="https://github.com/r00tb0ss/GlobalThreatMap">Global Threat Intel on GitHub</a> ·
+    <a href="https://github.com/r00tb0ss/GlobalThreatMap/releases">Releases</a> ·
+    <a href="https://github.com/r00tb0ss/GlobalThreatMap/blob/main/LICENSE">GPL-2.0 licence</a></p>
+  <p>Map: <a href="https://leafletjs.com">Leaflet</a> and <a href="https://www.naturalearthdata.com">Natural Earth</a> ·
+    IP geolocation by <a href="https://db-ip.com">DB-IP</a> (CC BY 4.0). Threat data belongs to its providers: abuse.ch,
+    blocklist.de, CINS, Proofpoint Emerging Threats, AbuseIPDB, SANS ISC (DShield), GreyNoise, Check Point and Radware.</p>
+  <p>A listing is a source's claim about an IP, not proof that it attacked you.</p>
+</div></footer>
+
+</body>
+</html>
