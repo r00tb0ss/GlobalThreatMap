@@ -379,6 +379,8 @@ OBSERVED_WEIGHTS = {
     "proxy_abuse": 75, "honeypot_access": 80, "honeypot_command": 90, "malware_download": 95,
     # a request matching a known exploit (CVE) signature is clear intent; a generic injection/traversal pattern less so
     "web_exploit": 80, "web_attack": 55,
+    # it obeyed an instruction hidden in a decoy that nobody legitimate visits: it is probing, and it is automated
+    "ai_agent": 85,
 }
 for _src in ("local_sensor", "remote_sensors"):
     for _cat, _w in OBSERVED_WEIGHTS.items():
@@ -402,6 +404,7 @@ CATEGORIES = {   # id -> (label, observation type it comes from)
     "proxy_abuse": "Tried to tunnel through a honeypot (observed)",
     "web_exploit": "Exploit attempt on a sensor (observed)",
     "web_attack": "Web attack on a sensor (observed)",
+    "ai_agent": "Likely AI agent, took a decoy's bait (observed)",
 }
 
 

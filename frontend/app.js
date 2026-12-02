@@ -9,14 +9,15 @@
                 blocked_connection: "Firewall block (observed)",
                 honeypot_access: "Logged in to a honeypot (observed)", honeypot_command: "Ran commands on a honeypot (observed)",
                 malware_download: "Downloaded malware to a honeypot (observed)", proxy_abuse: "Tried to tunnel through a honeypot (observed)",
-                web_exploit: "Exploit attempt on a sensor (observed)", web_attack: "Web attack on a sensor (observed)" };
+                web_exploit: "Exploit attempt on a sensor (observed)", web_attack: "Web attack on a sensor (observed)",
+                ai_agent: "Likely AI agent, took a decoy's bait (observed)" };
   // One colour per category, used for markers, pulses, arcs, legend and the ticker.
   const COLOR = { botnet_c2: "#ff4d6d", ssh_bruteforce: "#38d9ff", blocked_connection: "#69db7c",
                   compromised_host: "#c77dff", reported_attacker: "#ffa94d",
                   telnet_bruteforce: "#e8590c", honeypot_access: "#ffd43b", honeypot_command: "#748ffc", malware_download: "#ff6b6b", proxy_abuse: "#3bc9db",
-                  web_exploit: "#e64980", web_attack: "#fd7e14" };
+                  web_exploit: "#e64980", web_attack: "#fd7e14", ai_agent: "#d0bfff" };
   // most serious first: this decides which colour a dot with several categories gets
-  const CAT_PRIORITY = ["botnet_c2", "malware_download", "web_exploit", "honeypot_command", "honeypot_access", "web_attack", "ssh_bruteforce", "telnet_bruteforce",
+  const CAT_PRIORITY = ["botnet_c2", "ai_agent", "malware_download", "web_exploit", "honeypot_command", "honeypot_access", "web_attack", "ssh_bruteforce", "telnet_bruteforce",
                         "proxy_abuse", "blocked_connection", "compromised_host", "reported_attacker"];
   const primaryCat = (cats) => CAT_PRIORITY.find((c) => cats.includes(c)) || cats[0];
   // MITRE ATT&CK tactic colours for sensor-network arcs (GreyNoise)
@@ -927,8 +928,9 @@
     if (n.proxy_abuse) parts.push(plural(n.proxy_abuse, "tunnel attempt"));
     if (n.web_exploit) parts.push(plural(n.web_exploit, "exploit attempt"));
     if (n.web_attack) parts.push(plural(n.web_attack, "web attack"));
+    if (n.ai_agent) parts.push("took the AI-agent bait" + (n.ai_agent > 1 ? " " + n.ai_agent + " times" : ""));
     if (n.blocked_connection) parts.push(plural(n.blocked_connection, "blocked connection"));
-    const svc = n.web_exploit || n.web_attack ? "Web attacks"
+    const svc = n.ai_agent ? "AI-agent decoy" : n.web_exploit || n.web_attack ? "Web attacks"
       : evs.some((e) => e.port === 23) ? "Telnet session" : evs.some((e) => e.port === 22) ? "SSH session" : "Session";
     return svc + ": " + parts.join(", ");
   }
