@@ -422,7 +422,9 @@ def create_app(cfg=None, fetcher=None, journal_reader=None, stream_opener=None, 
 
     @app.get("/api/events")
     def events(limit: int = 100, before_id: int | None = None, source: str | None = None,
-               category: str | None = None, s=Depends(current)):
+               category: str | None = None, observed: bool | None = None, s=Depends(current)):
+        """observed=true: only what your own sensors saw; observed=false: only third-party listings. Loading the two
+        separately keeps a busy honeypot (hundreds of events a minute) from pushing every list entry out of the feed."""
         limit = max(1, min(limit, 500))
         sql = """SELECT e.*, i.tags FROM events e JOIN sources s ON s.id=e.source
                  LEFT JOIN indicators i ON i.ip=e.ip AND i.source=e.source AND i.category=e.category
@@ -437,6 +439,9 @@ def create_app(cfg=None, fetcher=None, journal_reader=None, stream_opener=None, 
         if category:
             sql += " AND e.category=?"
             args.append(category)
+        if observed is not None:
+            sql += " AND e.observation_type" + ("=?" if observed else "<>?")
+            args.append("direct_observation")
         sql += " ORDER BY e.id DESC LIMIT ?"
         args.append(limit)
         with db.conn() as c:

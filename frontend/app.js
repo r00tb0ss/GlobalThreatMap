@@ -993,19 +993,19 @@
     try {
       if (kind === "ips") {
         showNextUpdates(src);
-        const p = new URLSearchParams({ limit: "200" }); if (src) p.set("source", src);
-        const d = await api("/api/events?" + p);
+        // List entries and your sensors' events are loaded separately: a busy honeypot produces hundreds of events a
+        // minute and would otherwise push every list entry out of the newest-N window.
+        const q = (extra) => { const p = new URLSearchParams(extra); if (src) p.set("source", src); return api("/api/events?" + p); };
+        const [rep, obs] = await Promise.all([q({ limit: "200", observed: "false" }), q({ limit: "500", observed: "true" })]);
         if (feedKind() !== kind) return;
-        // observed events (your sensors) are grouped per attacker session; reported listings stay one row each
-        const groups = groupSessions(d.events.filter(isObserved)), groupOf = new Map(), rowsOut = [];
-        for (const g of groups) for (const e of g) groupOf.set(e, g);
-        for (const e of d.events) {
-          const g = groupOf.get(e);
-          if (!g) rowsOut.push(feedRow(e, false));
-          else if (!g.tr) { g.tr = sessionRow(g, "ips", false); rowsOut.push(g.tr); }   // placed at its newest event
-        }
+        const d = { events: rep.events.concat(obs.events), unhealthy_sources: rep.unhealthy_sources || obs.unhealthy_sources };
+        // observed events are grouped per attacker session; reported listings stay one row each; newest first
+        const groups = groupSessions(obs.events);
+        const items = rep.events.map((e) => ({ ts: e.ts, id: e.id || 0, tr: feedRow(e, false) }))
+          .concat(groups.map((g) => { const last = g[g.length - 1]; g.tr = sessionRow(g, "ips", false); return { ts: last.ts, id: last.id || 0, tr: g.tr }; }))
+          .sort((a, b) => b.ts - a.ts || b.id - a.id);
         trackSessions(groups, "ips");
-        $("feed-body").replaceChildren(...rowsOut);
+        $("feed-body").replaceChildren(...items.map((x) => x.tr));
         if (!d.events.length) feedEmpty("No events yet. Feeds are collected on a schedule; check Sources for status.");
         banner(d.unhealthy_sources);
       } else {

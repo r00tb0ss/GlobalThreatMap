@@ -503,3 +503,20 @@ def test_web_exploits_score_list_and_read_well(authed, app):
     assert ex[0]["cves"] == ["CVE-2021-44228"]
     assert authed.get("/api/exploits?minutes=0").status_code == 200          # clamped, not an error
     assert TestClient(app, base_url="http://testserver").get("/api/exploits").status_code == 401
+
+
+def test_events_can_be_split_into_observed_and_reported(authed, app):
+    # a busy honeypot must not push every list entry out of the IP listings feed: the page loads the two separately
+    app.state.collector.run_source("feodo")
+    s = mk(authed)
+    anon = TestClient(app, base_url="http://testserver")
+    ev = [{"ip": "45.33.32.156", "category": "honeypot_command", "detail": f"cmd {i}", "port": 22} for i in range(30)]
+    assert push(anon, s["token"], {"events": ev}).json()["accepted"] == 30
+    newest = authed.get("/api/events?limit=20").json()["events"]
+    assert all(e["source"] == "remote_sensors" for e in newest)            # the problem: the newest are all honeypot
+    rep = authed.get("/api/events?limit=20&observed=false").json()["events"]
+    obs = authed.get("/api/events?limit=500&observed=true").json()["events"]
+    assert rep and all(e["observation_type"] != "direct_observation" for e in rep)
+    assert {e["source"] for e in rep} == {"feodo"}
+    assert len(obs) == 30 and all(e["observation_type"] == "direct_observation" for e in obs)
+    assert len(authed.get("/api/events?limit=500").json()["events"]) == 30 + len(rep)   # no filter: unchanged
