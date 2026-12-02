@@ -1,4 +1,4 @@
-# Test report: Global Threat Intel 1.9.3
+# Test report: Global Threat Intel 1.9.4
 
 Date: 2026-11-18. Tested application version: **1.2.0** (release archives in `dist/`, checksums in `dist/SHA256SUMS`).
 1.1.0 added the Check Point and Radware arc sources; 1.2.0 adds the "What this IP is doing" panel, host details (reverse DNS, network blocks, neighbours), blocklist.de
@@ -39,7 +39,7 @@ fresh), and there is no real network interface or router in front of it.
 What *was* verified for ARM64: `pip download --only-binary --platform manylinux2014_aarch64` resolved every dependency for
 CPython 3.11, 3.12, 3.13 and (since 1.2.1) 3.14 (no source builds needed), and those wheels are bundled in the offline package.
 
-## Automated tests: 153 passed, 1 skipped, 0 failed (1.9.3)
+## Automated tests: 154 passed, 1 skipped, 0 failed (1.9.4)
 
 Run on Windows/Python 3.13 and on Ubuntu 26.04/Python 3.14 (1.2.1); 1.2.0 also on Ubuntu 24.04/Python 3.12.
 
@@ -111,6 +111,18 @@ no third-party URLs, vendored-file integrity. `shellcheck -S warning` is clean o
     replay). They now load at start and refresh every minute.
 21. Replay was on by default and labelled "last 24h", but replayed arcs only covered the last hour and looped. Live
     is now the default; replay is labelled as a loop of recorded data with its real time ranges.
+
+## 1.9.4: list entries stay visible when a honeypot is busy
+
+Reported from a real install: Live feed → IP listings showed only honeypot sessions (249 sensor events in four
+minutes filled the 200-event window). Reproduced on Ubuntu 26.04.1 with the 1.9.3 install from the previous section,
+2,494 list entries in the database and a 300-event honeypot burst from three attackers.
+
+| Check | Result |
+|---|---|
+| Old view (200 newest events) | Reproduced: 200 sensor events, 0 list entries |
+| `/api/events?observed=false` / `=true` | PASS: only list entries / only sensor events; no filter unchanged (unit test) |
+| IP listings view in the browser after the fix | PASS: 3 session rows (100 commands each) and 200 list entries, newest first; no console errors |
 
 ## 1.9.3: `gti resize` after adding or removing RAM
 
