@@ -1,4 +1,4 @@
-# Test report: Global Threat Intel 1.9.4
+# Test report: Global Threat Intel 1.9.5
 
 Date: 2026-11-18. Tested application version: **1.2.0** (release archives in `dist/`, checksums in `dist/SHA256SUMS`).
 1.1.0 added the Check Point and Radware arc sources; 1.2.0 adds the "What this IP is doing" panel, host details (reverse DNS, network blocks, neighbours), blocklist.de
@@ -39,7 +39,7 @@ fresh), and there is no real network interface or router in front of it.
 What *was* verified for ARM64: `pip download --only-binary --platform manylinux2014_aarch64` resolved every dependency for
 CPython 3.11, 3.12, 3.13 and (since 1.2.1) 3.14 (no source builds needed), and those wheels are bundled in the offline package.
 
-## Automated tests: 154 passed, 1 skipped, 0 failed (1.9.4)
+## Automated tests: 157 passed, 1 skipped, 0 failed (1.9.5)
 
 Run on Windows/Python 3.13 and on Ubuntu 26.04/Python 3.14 (1.2.1); 1.2.0 also on Ubuntu 24.04/Python 3.12.
 
@@ -111,6 +111,18 @@ no third-party URLs, vendored-file integrity. `shellcheck -S warning` is clean o
     replay). They now load at start and refresh every minute.
 21. Replay was on by default and labelled "last 24h", but replayed arcs only covered the last hour and looped. Live
     is now the default; replay is labelled as a loop of recorded data with its real time ranges.
+
+## 1.9.5: DShield after midnight UTC, shrink guard recovers
+
+Ubuntu 26.04.1, 2026-12-04 (shortly after midnight UTC, the case being fixed). No bugs found.
+
+| Check | Result |
+|---|---|
+| Live DShield API, old request (`/2000/?json`) | Only the current UTC day: 2,000 rows all last seen today; 580 pass 10 targets |
+| Live DShield API, new request (`/5000/<date-2d>?json`) | 3-day window: 5,000 rows last seen over 3 days; 2,045 pass 5 targets |
+| Published v1.9.4 installed, DShield fetched | 599 IPs (today only, 10 targets) |
+| Updated to 1.9.5 through the dashboard upload, DShield fetched again | PASS: 2,071 IPs, no error, status "ok" on the Sources page; no server tracebacks |
+| Shrink guard: a one-off small list rejected, 3 agreeing fetches accepted | PASS (unit tests) |
 
 ## 1.9.4: list entries stay visible when a honeypot is busy
 
