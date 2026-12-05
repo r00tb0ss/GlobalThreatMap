@@ -96,7 +96,7 @@ def _unpad(ip):
 
 
 DSHIELD_MAX_AGE_DAYS = 3        # only IPs seen attacking in the last few days: this is "who is attacking now"
-DSHIELD_MIN_TARGETS = 10        # reported by at least this many different victims (filters one-off noise)
+DSHIELD_MIN_TARGETS = 5         # reported by at least this many different victims (filters one-off noise)
 DSHIELD_LIMIT = 5000            # rows asked for; well above the few hundred to ~2,000 that pass the filters
 
 
@@ -345,7 +345,7 @@ FEEDS = {
                     url="https://isc.sans.edu/api/sources/attacks/", url_for=dshield_url,
                     parse=parse_dshield, weight=45, interval=6 * 3600, key=None,
                     desc="Top attacking IPs of the last days, reported by thousands of firewalls and sensors worldwide "
-                         "(only IPs seen in the last 3 days by at least 10 different targets). Includes some research "
+                         "(only IPs seen in the last 3 days by at least 5 different targets). Includes some research "
                          "scanners, so a listing alone is not proof of malice. No key required. Data from the SANS "
                          "Internet Storm Center (isc.sans.edu), licence CC BY-NC-SA 4.0: personal and non-commercial use."),
     "threatfox": dict(name="abuse.ch ThreatFox", url="https://threatfox-api.abuse.ch/api/v1/", method="POST",
