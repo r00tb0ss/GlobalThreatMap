@@ -70,6 +70,34 @@ def test_shrink_guard(make_app):
     assert count_active(app) == 200
 
 
+def test_shrink_accepted_once_confirmed(make_app):
+    """A source whose size really dropped (DShield just after midnight UTC) must not stay stuck on old data."""
+    big = "\n".join(f"8.{i // 250}.{i % 250}.7" for i in range(200))
+    small = lambda n: "\n".join(f"9.9.{i}.7" for i in range(n))
+    app = make_app(stateful([big, small(10), small(12), small(11)]))
+    c = app.state.collector
+    assert c.run_source("cins")["ok"]
+    r = c.run_source("cins")
+    assert r["ok"] is False and "next 2 fetches" in r["error"]
+    r = c.run_source("cins")
+    assert r["ok"] is False and "next 1 fetch agree" in r["error"]
+    assert count_active(app) == 200
+    time.sleep(1.1)                                # timestamps are whole seconds; old rows must be older
+    assert c.run_source("cins")["ok"]          # third agreeing snapshot: accepted
+    assert count_active(app) == 11
+
+
+def test_shrink_confirmation_needs_agreeing_sizes(make_app):
+    big = "\n".join(f"8.{i // 250}.{i % 250}.7" for i in range(200))
+    small = lambda n: "\n".join(f"9.9.{i}.7" for i in range(n))
+    # 2 then 40 then 3: sizes that disagree restart the count; a good snapshot in between clears it
+    app = make_app(stateful([big, small(2), small(40), small(3), big, small(3), small(3), small(3)]))
+    c = app.state.collector
+    c.run_source("cins")
+    assert [c.run_source("cins")["ok"] for _ in range(4)] == [False, False, False, True]
+    assert [c.run_source("cins")["ok"] for _ in range(3)] == [False, False, True]
+
+
 def test_removed_ips_deactivated(make_app):
     a = "\n".join(f"8.8.{i}.1" for i in range(1, 11))
     b = "\n".join(f"8.8.{i}.1" for i in range(1, 9))

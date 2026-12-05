@@ -63,7 +63,7 @@ SOURCE_MEANING = {
     "et_compromised": "Listed by Emerging Threats as a compromised host: likely an infected machine now used to attack others.",
     "abuseipdb": "Reported to AbuseIPDB by many independent users (high-confidence blacklist).",
     "dshield": "Among the top attackers reported to the SANS Internet Storm Center (DShield) in the last days: firewalls "
-               "of at least 10 different networks logged scans or attacks from it. This includes some research "
+               "of at least 5 different networks logged scans or attacks from it. This includes some research "
                "scanners, so on its own it is not proof of malicious intent.",
     "threatfox": "Listed by abuse.ch ThreatFox as malware infrastructure (a command-and-control or payload server).",
 }

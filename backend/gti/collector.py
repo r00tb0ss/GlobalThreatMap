@@ -18,13 +18,14 @@ log = logging.getLogger("gti.collector")
 RETRY_AFTER_FAILURE = 900
 SHRINK_GUARD_MIN = 50       # only apply the shrink check when previous snapshot had at least this many rows
 SHRINK_GUARD_RATIO = 0.5    # a new snapshot smaller than this fraction of the previous one is rejected
+SHRINK_CONFIRM_RUNS = 3     # ...unless this many fetches in a row agree on the smaller size: then it is the real size
 
 
 def default_fetcher(feed_id, api_key):
     """feed_id is a source id, or "source:tag" for one of that source's per-service tag lists."""
     fid, _, tag = feed_id.partition(":")
     f = F.FEEDS[fid]
-    url = f["tag_lists"][tag] if tag else f["url"]
+    url = f["tag_lists"][tag] if tag else (f["url_for"]() if f.get("url_for") else f["url"])
     body = f.get("body")
     req = urllib.request.Request(url, data=body.encode() if body else None, method=f.get("method", "GET"),
                                  headers=F.request_headers(fid, api_key))
@@ -284,8 +285,11 @@ class Collector:
             prev = c.execute("SELECT COUNT(*) FROM indicators WHERE source=? AND active=1", (fid,)).fetchone()[0]
         if not uniq:
             return self._fail(fid, "feed returned no valid records (format change or empty response); previous data kept")
-        if prev >= SHRINK_GUARD_MIN and len(uniq) < prev * SHRINK_GUARD_RATIO:
-            return self._fail(fid, f"snapshot shrank from {prev} to {len(uniq)} records; rejected as suspicious, previous data kept")
+        if prev >= SHRINK_GUARD_MIN and len(uniq) < prev * SHRINK_GUARD_RATIO and not self._shrink_confirmed(fid, len(uniq)):
+            left = SHRINK_CONFIRM_RUNS - self._shrink_seen(fid)
+            return self._fail(fid, f"snapshot shrank from {prev} to {len(uniq)} records; rejected as suspicious, previous data "
+                                   f"kept (accepted if the next {left} fetch{'es' if left > 1 else ''} agree)")
+        self.db.set_setting(f"{fid}_shrink_pending", "")
 
         events = []
         with self.db.tx() as c:
@@ -357,6 +361,22 @@ class Collector:
                 if val != r["tags"]:
                     c.execute("UPDATE indicators SET tags=? WHERE id=?", (val, r["id"]))
         return {"ok": sorted(ok), "failed": failed}
+
+    def _shrink_seen(self, fid):
+        v = (self.db.get_setting(f"{fid}_shrink_pending") or "").split(":")
+        return int(v[1]) if len(v) == 2 else 0
+
+    def _shrink_confirmed(self, fid, n):
+        """A one-off small snapshot (truncated download, upstream hiccup) is rejected, but a source whose size really
+        changed must not stay stuck on stale data forever: once SHRINK_CONFIRM_RUNS fetches in a row return a similar
+        smaller size (within a factor of 2 of each other), that size is accepted."""
+        v = (self.db.get_setting(f"{fid}_shrink_pending") or "").split(":")
+        last, seen = (int(v[0]), int(v[1])) if len(v) == 2 else (0, 0)
+        seen = seen + 1 if last and last / 2 <= n <= last * 2 else 1
+        if seen >= SHRINK_CONFIRM_RUNS:
+            return True
+        self.db.set_setting(f"{fid}_shrink_pending", f"{n}:{seen}")
+        return False
 
     @staticmethod
     def _describe(e, key):

@@ -21,14 +21,20 @@ def test_dshield_parses_real_rows():
     assert all(r["category"] == "reported_attacker" for r in out)
 
 
+def test_dshield_asks_for_the_whole_window():
+    # without a date the API covers only the current UTC day, which is nearly empty just after midnight
+    assert F.dshield_url(today=TODAY) == "https://isc.sans.edu/api/sources/attacks/5000/%s?json" % (
+        TODAY - datetime.timedelta(days=F.DSHIELD_MAX_AGE_DAYS - 1)).isoformat()
+
+
 def test_dshield_quality_filters():
     rows = [
         {"ip": "045.033.032.156", "attacks": 50, "count": 90, "firstseen": "2026-01-01", "lastseen": "2026-11-30"},   # zero-padded
-        {"ip": "8.8.8.8", "attacks": 9, "count": 90, "firstseen": "2026-01-01", "lastseen": "2026-12-01"},          # too few victims
+        {"ip": "8.8.8.8", "attacks": 4, "count": 90, "firstseen": "2026-01-01", "lastseen": "2026-12-01"},          # too few victims
         {"ip": "8.8.4.4", "attacks": 500, "count": 900, "firstseen": "2020-01-01", "lastseen": "2026-11-20"},       # stale
         {"ip": "10.0.0.1", "attacks": 500, "count": 900, "firstseen": "2020-01-01", "lastseen": "2026-12-01"},      # private
         {"ip": "1.1.1.1", "attacks": "x", "lastseen": "2026-12-01"}, "junk", {"ip": "9.9.9.9"},                      # malformed
-        {"ip": "1.0.0.1", "attacks": 10, "count": 10, "firstseen": "2026-11-29", "lastseen": "2026-11-28"},         # exactly 3 days: kept
+        {"ip": "1.0.0.1", "attacks": 5, "count": 10, "firstseen": "2026-11-29", "lastseen": "2026-11-28"},         # exactly 3 days: kept
     ]
     assert [r["ip"] for r in F.parse_dshield(json.dumps(rows), today=TODAY)] == ["45.33.32.156", "1.0.0.1"]
     with pytest.raises(ValueError):
