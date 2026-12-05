@@ -166,7 +166,9 @@ showing each item's recorded time. Replay repeats items and is not real-time pac
 - **Feeds are snapshots.** An IP that disappears from a list is marked "no longer listed", not deleted, and
   is removed after the retention period.
 - **Safety guards:** a feed returning no valid records, or shrinking below half of its previous size, is
-  treated as a format change or outage. The previous data is kept and the source is flagged.
+  treated as a format change or outage. The previous data is kept and the source is flagged. If three
+  fetches in a row return a similar smaller size, that is taken as the source's real size and accepted, so a
+  list that legitimately shrinks does not stay stuck on old data.
 - **Caps:** each source keeps at most `GTI_MAX_INDICATORS_PER_SOURCE` IPs (in provider order). The live feed
   emits at most `GTI_MAX_EVENTS_PER_RUN` "new listing" events per fetch so a first fetch does not flood the
   map. Sources that hit the cap say so on the Sources page.

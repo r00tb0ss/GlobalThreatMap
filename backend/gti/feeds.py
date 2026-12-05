@@ -97,6 +97,17 @@ def _unpad(ip):
 
 DSHIELD_MAX_AGE_DAYS = 3        # only IPs seen attacking in the last few days: this is "who is attacking now"
 DSHIELD_MIN_TARGETS = 10        # reported by at least this many different victims (filters one-off noise)
+DSHIELD_LIMIT = 5000            # rows asked for; well above the few hundred to ~2,000 that pass the filters
+
+
+def dshield_url(today=None):
+    """Ask for the whole 3-day window, not just "today": without a date the API only covers the current UTC day,
+    so just after midnight UTC almost no IP has been reported by 10 targets yet and the list collapses
+    (2,000 -> ~150), even though nothing is wrong."""
+    import datetime as _dt
+    today = today or _dt.datetime.now(_dt.timezone.utc).date()
+    since = today - _dt.timedelta(days=DSHIELD_MAX_AGE_DAYS - 1)
+    return f"https://isc.sans.edu/api/sources/attacks/{DSHIELD_LIMIT}/{since.isoformat()}?json"
 
 
 def parse_dshield(body, today=None):
@@ -331,7 +342,7 @@ FEEDS = {
                       parse=parse_abuseipdb, weight=65, interval=24 * 3600, key="Key",
                       desc="Community-reported abusive IPs. Requires a free API key (rate limited)."),
     "dshield": dict(name="DShield (SANS Internet Storm Center)",
-                    url="https://isc.sans.edu/api/sources/attacks/2000/?json",
+                    url="https://isc.sans.edu/api/sources/attacks/", url_for=dshield_url,
                     parse=parse_dshield, weight=45, interval=6 * 3600, key=None,
                     desc="Top attacking IPs of the last days, reported by thousands of firewalls and sensors worldwide "
                          "(only IPs seen in the last 3 days by at least 10 different targets). Includes some research "
