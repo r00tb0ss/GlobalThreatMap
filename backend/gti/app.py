@@ -323,7 +323,7 @@ def create_app(cfg=None, fetcher=None, journal_reader=None, stream_opener=None, 
             return "unavailable"
         if not row["enabled"]:
             return "disabled"
-        if feed["key"] and not row["api_key"]:
+        if feed["key"] and not collector.api_key(row["id"], row):
             return "needs_key"
         if not row["last_success"]:
             return "error" if row["last_error"] else "pending"
@@ -496,14 +496,18 @@ def create_app(cfg=None, fetcher=None, journal_reader=None, stream_opener=None, 
                 """SELECT attack_name, attack_type, SUM(count) n FROM flows WHERE ts>=? AND source='checkpoint_map'
                    AND attack_name IS NOT NULL GROUP BY 1, 2 ORDER BY n DESC""",
                 [since]).fetchall() if "checkpoint_map" in srcs else []
+        kev = collector.kev_map()
         for r in rows:
             r["also_seen"] = json.loads(r["also_seen"] or "[]")
             r["source_name"] = F.FEEDS[r["source"]]["name"]
             r["observation_type"] = F.observation_type(r["source"])
             r["cves"] = intel.cves(r["attack_name"])
+            r["kev"] = collector.kev_for(r["cves"], kev)
             r["ai_target"] = intel.ai_target(r["attack_name"])
         exploits = [{"name": n, "type": t, "count": k, "cves": intel.cves(n), "ai_target": intel.ai_target(n)}
                     for n, t, k in names]
+        for e in exploits:
+            e["kev"] = collector.kev_for(e["cves"], kev)
         return {"flows": rows, "tactics": tac, "types": types, "minutes": minutes,
                 "exploits": exploits[:10],
                 "ai_attacks": [e for e in exploits if e["ai_target"]][:20],
@@ -525,9 +529,13 @@ def create_app(cfg=None, fetcher=None, journal_reader=None, stream_opener=None, 
                    FROM events e JOIN sources s ON s.id = e.source
                    WHERE s.enabled = 1 AND e.ts >= ? AND e.category IN ('web_exploit', 'web_attack') AND e.detail IS NOT NULL
                    GROUP BY 1, 2 ORDER BY (e.category = 'web_exploit') DESC, n DESC LIMIT 25""", (since,)).fetchall()
-        return {"minutes": minutes, "exploits": [
-            {"name": r["name"], "category": r["category"], "count": r["n"], "ips": r["ips"], "last_seen": r["last_seen"],
-             "cves": intel.cves(r["name"])} for r in rows]}
+        kev = collector.kev_map()
+        out = []
+        for r in rows:
+            cv = intel.cves(r["name"])
+            out.append({"name": r["name"], "category": r["category"], "count": r["n"], "ips": r["ips"],
+                        "last_seen": r["last_seen"], "cves": cv, "kev": collector.kev_for(cv, kev)})
+        return {"minutes": minutes, "exploits": out}
 
     @app.get("/api/ip/{ip}")
     def ip_detail(ip: str, s=Depends(current)):
@@ -610,6 +618,16 @@ def create_app(cfg=None, fetcher=None, journal_reader=None, stream_opener=None, 
                 "first_seen": min(r["first_seen"] for r in rows), "last_seen": max(r["last_seen"] for r in rows),
                 "listed_in_same_asn": same_asn, "listed_in_same_24": same24}
 
+    def lookup_result(provider, meta):
+        """Build a lookup answer; CVEs Shodan matched on the host are checked against CISA KEV at answer time
+        (not cached with the lookup, so a catalog update shows at once)."""
+        def out(data, **extra):
+            res = {**meta, "available": True, **extra, **data}
+            if isinstance(data.get("vulns"), list):
+                res["kev"] = collector.kev_for(data["vulns"])
+            return res
+        return out
+
     @app.get("/api/ip/{ip}/lookup/{provider}")
     def ip_lookup(ip: str, provider: str, s=Depends(current)):
         """Free, keyless per-IP enrichment (Shodan InternetDB, GreyNoise Community, RDAP). Runs only for public IPs
@@ -628,12 +646,13 @@ def create_app(cfg=None, fetcher=None, journal_reader=None, stream_opener=None, 
             hit = c.execute("SELECT fetched_at, data FROM ip_lookups WHERE ip=? AND provider=?",
                             (norm, provider)).fetchone()
         meta = {"provider": provider, "provider_name": p["name"], "about": p["about"]}  # "name" belongs to the data
+        out = lookup_result(provider, meta)
         key = (db.get_setting(p["key_setting"]) or "") if p.get("key_setting") else ""
         headers = {**p["headers"], **({p["key_header"]: key} if key else {})}
         if not get_setting_int(p["setting"]):
             return {**meta, "available": False, "reason": p["name"] + " lookups are switched off in Settings."}
         if hit and now() - hit["fetched_at"] < LOOKUP_TTL:
-            return {**meta, "available": True, "cached": True, "fetched_at": hit["fetched_at"], **json.loads(hit["data"])}
+            return out(json.loads(hit["data"]), cached=True, fetched_at=hit["fetched_at"])
         try:
             data = p["parse"](json.loads(lookup_fetcher(p["url"](norm), headers)))
         except urllib.error.HTTPError as e:
@@ -645,22 +664,20 @@ def create_app(cfg=None, fetcher=None, journal_reader=None, stream_opener=None, 
                        f"{p['name']} now requires an account or key (HTTP {e.code})" if e.code in (401, 403) else
                        f"{p['name']} returned HTTP {e.code}")
                 if hit:
-                    return {**meta, "available": True, "cached": True, "stale": True, "error": msg,
-                            "fetched_at": hit["fetched_at"], **json.loads(hit["data"])}
+                    return out(json.loads(hit["data"]), cached=True, stale=True, error=msg, fetched_at=hit["fetched_at"])
                 raise HTTPException(502, msg)
         except Exception as e:
             msg = f"{p['name']} lookup failed: {type(e).__name__}: {e}"
             msg = (msg.replace(key, "***") if key else msg)[:300]
             if hit:
-                return {**meta, "available": True, "cached": True, "stale": True, "error": msg,
-                        "fetched_at": hit["fetched_at"], **json.loads(hit["data"])}
+                return out(json.loads(hit["data"]), cached=True, stale=True, error=msg, fetched_at=hit["fetched_at"])
             raise HTTPException(502, msg)
         t = now()
         with db.conn() as c:
             c.execute("""INSERT INTO ip_lookups(ip, provider, fetched_at, data) VALUES(?, ?, ?, ?)
                          ON CONFLICT(ip, provider) DO UPDATE SET fetched_at=excluded.fetched_at, data=excluded.data""",
                       (norm, provider, t, json.dumps(data)))
-        return {**meta, "available": True, "cached": False, "fetched_at": t, **data}
+        return out(data, cached=False, fetched_at=t)
 
     @app.get("/api/ip/{ip}/abuseipdb")
     def ip_abuseipdb(ip: str, s=Depends(current)):
@@ -753,8 +770,10 @@ def create_app(cfg=None, fetcher=None, journal_reader=None, stream_opener=None, 
             note = (f"Source lists more IPs than the per-source cap ({cfg.max_indicators_per_source}); "
                     "only the first entries in the provider's order are kept.")
             err = None
+        shared = f.get("shares_key") if f["key"] and not row["api_key"] and collector.api_key(fid, row) else None
         return {"note": note,"id": fid, "name": f["name"], "description": f["desc"], "requires_key": bool(f["key"]),
-                "has_key": bool(row["api_key"]), "enabled": bool(row["enabled"]), "interval_seconds": f["interval"],
+                "has_key": bool(row["api_key"]),
+                "key_from": F.FEEDS[shared]["name"] if shared else None, "enabled": bool(row["enabled"]), "interval_seconds": f["interval"],
                 "weight": f["weight"], "status": source_status(row, f), "last_attempt": row["last_attempt"],
                 "last_success": row["last_success"], "last_error": err, "record_count": row["last_count"],
                 "next_run": collector.next_run(row, f) if cfg.collectors_enabled else None,
@@ -781,11 +800,15 @@ def create_app(cfg=None, fetcher=None, journal_reader=None, stream_opener=None, 
                     raise HTTPException(422, "API key looks invalid (printable characters, no spaces, max 256)")
                 key = k or None
             enabled = row["enabled"] if body.enabled is None else int(body.enabled)
-            if body.enabled and feed["key"] and not key:
-                raise HTTPException(422, f"{feed['name']} needs an API key before it can be enabled")
-            if feed["key"] and not key:
-                enabled = 0
-            c.execute("UPDATE sources SET enabled=?, api_key=? WHERE id=?", (enabled, key, fid))
+            c.execute("UPDATE sources SET api_key=? WHERE id=?", (key, fid))
+        # a source may use the key saved on another source (URLhaus: the ThreatFox abuse.ch Auth-Key)
+        usable = bool(key) or bool(feed["key"] and collector.api_key(fid))
+        if body.enabled and feed["key"] and not usable:
+            raise HTTPException(422, f"{feed['name']} needs an API key before it can be enabled")
+        if feed["key"] and not usable:
+            enabled = 0
+        with db.conn() as c:
+            c.execute("UPDATE sources SET enabled=? WHERE id=?", (enabled, fid))
         collector.version += 1
         with db.conn() as c:
             row = c.execute("SELECT * FROM sources WHERE id=?", (fid,)).fetchone()

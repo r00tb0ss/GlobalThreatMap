@@ -175,6 +175,12 @@ i.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
 .ex-row { display: flex; gap: 6px; align-items: baseline; font-size: 12px; padding: 2px 0; }
 .ex-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ex-cve { font-family: ui-monospace, Consolas, monospace; font-size: 10.5px; color: #ffd43b; }
+.ex-cve.kev { color: #ff8787; white-space: nowrap; }
+.ex-cve .badge { font-family: system-ui, sans-serif; font-size: 9.5px; padding: 0 5px; margin: 0 0 0 4px; }
+.ex-kev { margin: -1px 0 3px; line-height: 1; }
+.ex-kev .badge { font-size: 9.5px; padding: 0 5px; margin: 0 4px 0 0; }
+.badge.b-kev { border-color: #fa5252; color: #ffa8a8; }
+.badge.b-ransom { border-color: #f59f00; color: #ffd8a8; }
 
 /* live feed */
 .mono { font-family: ui-monospace, Consolas, monospace; }

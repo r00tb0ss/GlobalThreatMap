@@ -77,6 +77,12 @@ MIGRATIONS = [
     """
     ALTER TABLE events ADD COLUMN detail TEXT;
     """,
+    # 8: CISA Known Exploited Vulnerabilities catalog (marks CVEs as exploited in the wild; not IP data)
+    """
+    CREATE TABLE kev(
+      cve TEXT PRIMARY KEY, vendor TEXT, product TEXT, name TEXT, date_added TEXT,
+      ransomware INTEGER NOT NULL DEFAULT 0);
+    """,
 ]
 
 
