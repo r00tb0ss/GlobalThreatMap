@@ -1,5 +1,6 @@
 # Builds and publishes a release when a version tag is pushed:
 #   git tag -a v1.7.1 -m v1.7.1 && git push origin v1.7.1
+# A release created on GitHub (which creates its tag) works too: the packages are attached to it.
 # The tag must match the VERSION file. Release notes come from docs/release-notes/<tag>.md when it exists,
 # otherwise GitHub generates them. Assets (same names the in-app updater expects):
 #   global-threat-intel-<v>.tar.gz(.sha256), global-threat-intel-<v>-offline.tar.gz(.sha256), SHA256SUMS
@@ -75,5 +76,15 @@ jobs:
         run: |
           notes="docs/release-notes/${GITHUB_REF_NAME}.md"
           if [ -f "$notes" ]; then n=(--notes-file "$notes"); else n=(--generate-notes); fi
-          gh release create "${GITHUB_REF_NAME}" dist/*.tar.gz dist/*.tar.gz.sha256 dist/SHA256SUMS \
-            --title "Global Threat Intel ${GITHUB_REF_NAME}" "${n[@]}" --verify-tag
+          assets=(dist/*.tar.gz dist/*.tar.gz.sha256 dist/SHA256SUMS)
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            # The release was created on GitHub (which also created the tag), ideally as a pre-release so the
+            # in-app updater ignores it until the packages are attached. Attach them, then mark it latest.
+            gh release upload "${GITHUB_REF_NAME}" "${assets[@]}" --clobber
+            if [ -f "$notes" ]; then n=(--notes-file "$notes"); else n=(); fi
+            gh release edit "${GITHUB_REF_NAME}" --title "Global Threat Intel ${GITHUB_REF_NAME}" "${n[@]}" \
+              --prerelease=false --latest
+          else
+            gh release create "${GITHUB_REF_NAME}" "${assets[@]}" \
+              --title "Global Threat Intel ${GITHUB_REF_NAME}" "${n[@]}" --verify-tag
+          fi
