@@ -119,7 +119,12 @@ def parse_dshield(body, today=None):
         raise ValueError("unexpected DShield format: not a list")
     today = today or _dt.datetime.now(_dt.timezone.utc).date()
     cutoff = today - _dt.timedelta(days=DSHIELD_MAX_AGE_DAYS)
-    out = []
+    if not data:
+        # A well-formed but empty list: ISC has no source seen since the window start. This happens when ISC's
+        # per-source table stops updating upstream (Dec 2026: lastseen stuck at 12-08 while reports kept coming).
+        raise ValueError(f"ISC returned an empty list: no attacker reported since {cutoff + _dt.timedelta(days=1)}. "
+                         "Usually an ISC-side delay that clears by itself; previous data kept")
+    out, newest = [], None
     for r in data:
         if not isinstance(r, dict):
             continue
@@ -129,8 +134,12 @@ def parse_dshield(body, today=None):
             last = _dt.date.fromisoformat(str(r.get("lastseen", ""))[:10])
         except (TypeError, ValueError):
             continue
+        newest = last if newest is None or last > newest else newest
         if ip and targets >= DSHIELD_MIN_TARGETS and last >= cutoff:
             out.append({"ip": ip, "category": "reported_attacker"})
+    if not out and newest is not None and newest < cutoff:
+        raise ValueError(f"ISC data is stale: newest attacker last seen {newest}, older than the "
+                         f"{DSHIELD_MAX_AGE_DAYS}-day window. Usually an ISC-side delay that clears by itself; previous data kept")
     return out
 
 
