@@ -52,6 +52,11 @@ following minute (the same pacing Radware uses). About half of Radware's events 
 drawn as a pulse at the source country, never as an arc to an invented target. Same-country events (e.g. US → US)
 are also pulses, because both ends share one country label point.
 
+**Radware maintenance.** While Radware's live map is down for maintenance, its endpoint answers HTTP 204 with an
+empty body (its own site then shows a maintenance page). The source is marked degraded with "Radware returned an
+empty response", the arcs already stored stay until they age out (2 h), and fetching resumes by itself once
+Radware is back. Nothing needs to be changed or disabled.
+
 **Check Point** repeats identical events several times in a row; these are merged per 10-second window with the
 counts added, so totals are preserved without duplicate arcs. The "attacks reported today" figure is Check Point's
 own counter from the stream. Attack names and CVE IDs are Check Point's classification, shown as published.
