@@ -34,6 +34,9 @@ screen says where it came from.
   - **Web servers** (`--web-log`): requests matching about 30 known exploits, with the CVE (Log4Shell including
     obfuscated forms, Shellshock, Spring4Shell, PHPUnit, Confluence, Citrix, Fortinet, F5, Ivanti, Exchange
     ProxyShell, ...) and generic SQL injection, command injection and path traversal. Normal traffic is never sent.
+  - **AI-agent decoy** (`--ai-decoy 80`): a fake internal LLM-gateway site whose pages hide an instruction that only
+    an AI agent acts on. Attackers that follow it are flagged as **likely AI agents**, with how sure the flag is, which
+    lure they took and how fast they work. Runs well on a Raspberry Pi ([setup](docs/INSTALL.md#ai-agent-decoy-optional)).
   - **Any Linux machine:** SSH login failures and firewall blocks from the system journal
 - **Click any dot to investigate.** The panel shows:
   - **Host:** reverse DNS name (verified or not), region, network block, operator and network type, and how many

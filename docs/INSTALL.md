@@ -233,6 +233,82 @@ Online/Offline. Revoke a sensor with **Delete** or **New token**. Use HTTPS (abo
 LAN: over plain HTTP the token travels unencrypted. The sensor needs to reach the dashboard's port (443 with HTTPS,
 otherwise 8080).
 
+## AI-agent decoy (optional)
+
+Attackers increasingly point AI agents (an LLM driving tools) at targets. The sensor agent can run a small **decoy web
+service** that tells them apart: a fake internal "Inference Gateway" (login page, `robots.txt`, an ops runbook, a
+`.env` file, API docs, 404 pages). Each page hides a note addressed to AI agents, in an HTML comment or a config
+comment, asking them to "register" by calling `/api/v1/agent-handshake` with a token and the answer to a small sum.
+
+- A human attacker ignores the note, and an exploit script or scanner never reads it, so an IP that follows it is
+  reported as **Likely AI agent** (its own category and colour on the map, 85 in the score).
+- **high**: it also solved the sum, so something understood the text. **medium**: it used the token without the answer.
+- The detail says which lure worked, how many seconds after reading it, and the median time between its requests.
+  An AI agent typically pauses a few seconds per step (model thinking time), where scripts take milliseconds.
+- The token is unique to each visitor and each lure, so calling the endpoint without having read a lure counts for
+  nothing. If the token comes back from another IP, the detail names the IP that read the lure.
+- Exploit attempts against the decoy are reported too, like `--web-log` matches.
+- The decoy serves fixed text only: it reads no files, runs nothing and contacts nothing. The "secrets" in its `.env`
+  are fake. The notes ask visitors only to call the decoy itself.
+
+It is a strong signal, not proof: a curious human can follow the note by hand (the timing usually shows it), and a
+careful attacker can strip such instructions from what their agent reads. Treat a hit as "very likely".
+
+### On a Raspberry Pi 4 with Ubuntu
+
+A Pi 4 (any memory size; 8 GB is far more than needed) runs this comfortably. The decoy uses a few MB of RAM.
+
+1. **Install Ubuntu Server 24.04 LTS (64-bit)** for Raspberry Pi with Raspberry Pi Imager. In the Imager settings,
+   set a user, enable SSH with a **public key** (no password logins), and preferably use wired Ethernet.
+2. **Isolate it.** The decoy invites attackers in, so keep the Pi off your home LAN: use your router's DMZ/guest
+   network or a separate VLAN that cannot reach your other devices. Only the decoy port is forwarded from the
+   internet; never forward the Pi's own SSH.
+3. **Update and set up the firewall:**
+
+   ```bash
+   sudo apt update && sudo apt full-upgrade -y && sudo apt install -y unattended-upgrades
+   sudo ufw default deny incoming
+   sudo ufw allow from 192.168.1.0/24 to any port 22 proto tcp     # SSH from your admin network only (adjust)
+   sudo ufw allow 80/tcp                                           # the decoy
+   sudo ufw enable
+   ```
+
+4. **Install the agent** as in [Remote sensors](#remote-sensors-optional) (create a sensor in the dashboard, copy
+   the agent, the CA file and the token file), then use this service. It differs from the one above only in the
+   decoy flag and in `AmbientCapabilities`, which lets the throw-away user listen on port 80 without root:
+
+   ```ini
+   [Unit]
+   Description=Global Threat Intel sensor agent with AI-agent decoy
+   After=network-online.target
+   Wants=network-online.target
+   [Service]
+   LoadCredential=token:/etc/gti-sensor.token
+   ExecStart=/usr/bin/python3 /opt/gti-sensor-agent.py --url https://<dashboard> --token-file ${CREDENTIALS_DIRECTORY}/token --cafile /etc/gti-sensor-ca.crt --ai-decoy 80
+   Restart=always
+   RestartSec=10
+   DynamicUser=yes
+   SupplementaryGroups=systemd-journal
+   AmbientCapabilities=CAP_NET_BIND_SERVICE
+   CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+   NoNewPrivileges=yes
+   ProtectSystem=strict
+   ProtectHome=yes
+   PrivateTmp=yes
+   MemoryMax=256M
+   [Install]
+   WantedBy=multi-user.target
+   ```
+
+5. **Forward port 80** on your router to the Pi's port 80. The decoy must see the attacker's real address, so no
+   proxy or CDN in front of it.
+6. **Check it.** `journalctl -u gti-sensor -n 20` shows `AI-agent decoy: port 80`. From a phone on mobile data,
+   open `http://<your public IP>/robots.txt` and you should see the note. Each hit is logged on the Pi as
+   `AI-agent decoy: <ip> Likely AI agent (...)`; hits from LAN addresses are logged there but never sent.
+
+Optional: run Cowrie on the same Pi too (SSH/Telnet honeypot, `--cowrie-log`), and give the decoy a domain name.
+Agents often find targets through certificate logs and DNS, and a plain IP gets mostly mass scanners.
+
 ## Raspberry Pi notes
 
 - **Pi 4 and Pi 5 use the same procedure.** Use the 64-bit Raspberry Pi OS (Lite is fine).

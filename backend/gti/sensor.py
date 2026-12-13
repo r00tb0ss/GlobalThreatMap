@@ -103,10 +103,11 @@ def read_journal(cursor):
 
 
 REMOTE_CATEGORIES = ("ssh_bruteforce", "telnet_bruteforce", "blocked_connection", "honeypot_access", "honeypot_command",
-                     "malware_download", "proxy_abuse", "web_exploit", "web_attack")
+                     "malware_download", "proxy_abuse", "web_exploit", "web_attack", "ai_agent")
 # categories where every distinct detail is its own live event (a command, a download); for the rest
 # (login attempts) the attempts of one attacker in one push are merged into a single event
-DETAIL_UNIQUE = ("honeypot_access", "honeypot_command", "malware_download", "proxy_abuse", "web_exploit", "web_attack")
+DETAIL_UNIQUE = ("honeypot_access", "honeypot_command", "malware_download", "proxy_abuse", "web_exploit", "web_attack",
+                 "ai_agent")
 DETAIL_MAX = 200
 
 

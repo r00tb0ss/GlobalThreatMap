@@ -211,6 +211,7 @@ HONEYPOT_SHORT = {   # {via} becomes " via SSH" / " via Telnet" when the port is
     "proxy_abuse": "Tried to tunnel traffic through a honeypot{via}",
     "web_exploit": "Exploit attempt{via}",
     "web_attack": "Web attack{via}",
+    "ai_agent": "Took the AI-agent bait{via}",
 }
 HONEYPOT_LONG = {
     "honeypot_access": "Logged in to a honeypot of yours {n} time(s): the honeypot accepts any plausible login, so this IP now believes it has a shell.",
@@ -219,6 +220,8 @@ HONEYPOT_LONG = {
     "proxy_abuse": "Tried {n} time(s) to use a honeypot of yours as a proxy to reach other hosts.",
     "web_exploit": "Sent {n} request(s) to a web server of yours that match a known exploit (a specific vulnerability, usually with a CVE).",
     "web_attack": "Sent {n} request(s) to a web server of yours with an injection or file-traversal attack pattern.",
+    "ai_agent": ("Followed {n} instruction(s) hidden in your AI-agent decoy, text that only an AI agent acts on: this "
+                 "IP is very likely driven by an AI model (an LLM agent). 'high' means it also solved the check sum."),
 }
 
 

@@ -22,6 +22,7 @@ What your own sensors saw (local sensor and remote sensors/honeypots) is weighte
 | Downloaded malware to a honeypot | 95 | it fetched or uploaded a file after breaking in |
 | Ran commands on a honeypot | 90 | the step after breaking in |
 | Logged in to a honeypot | 80 | a login was accepted |
+| Took the bait of your AI-agent decoy | 85 | it obeyed an instruction only an AI agent acts on, on a host nobody legitimate visits |
 | Tried to tunnel through a honeypot | 75 | abusing it as a proxy |
 | SSH or Telnet brute force | 60 | a completed connection, so the source address is real |
 | Request matching a known exploit (CVE) on your web server | 80 | clear intent: it targets a specific vulnerability |
