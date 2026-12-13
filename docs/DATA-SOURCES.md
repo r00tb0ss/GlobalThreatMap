@@ -63,6 +63,10 @@ Radware is back. Nothing needs to be changed or disabled.
 **Check Point** repeats identical events several times in a row; these are merged per 10-second window with the
 counts added, so totals are preserved without duplicate arcs. The "attacks reported today" figure is Check Point's
 own counter from the stream. Attack names and CVE IDs are Check Point's classification, shown as published.
+Check Point is the only source that names the exploit, so when it pauses the Attack / exploit column
+goes blank. If the stream stays connected but sends no attacks for 15 minutes, the source shows as degraded
+with that reason and the connection is reopened (seen 13 Dec 2026: keep-alives and a frozen daily counter only;
+Check Point's own map showed no attacks either).
 
 **Bandwidth on a Raspberry Pi.** Radware is by far the largest download (gzip cuts each poll from ~925 KB to ~71 KB). If your connection is metered, disable it
 on the **Sources** page. Nothing else changes.

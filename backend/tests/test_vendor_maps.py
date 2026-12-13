@@ -67,6 +67,50 @@ def test_stream_quiet_but_connected_stays_healthy(make_app):
         assert c.execute("SELECT last_success FROM sources WHERE id='checkpoint_map'").fetchone()[0]
 
 
+def test_stream_connected_without_attacks_is_flagged(make_app, monkeypatch):
+    """Check Point keeps the connection alive with keep-alives and a frozen counter but sends no attacks."""
+    import gti.stream as S
+    app = make_app(None)
+    st = app.state.stream
+    st.handle("counter", '{"today":34299}')
+    st.last_attack -= S.STALL_S + 60
+    st.flush()
+    with app.state.db.conn() as c:
+        src = dict(c.execute("SELECT * FROM sources WHERE id='checkpoint_map'").fetchone())
+    assert src["last_success"] and "no attacks for 16 min" in src["last_error"] and "34,299" in src["last_error"]
+    with TestClient(app, base_url="http://testserver") as cl:
+        do_setup(cl, app)
+        status = lambda: {s["id"]: s for s in cl.get("/api/sources").json()["sources"]}["checkpoint_map"]["status"]
+        assert status() == "degraded"
+        st.handle("attack", cp())                                   # attacks resume -> healthy again
+        st.flush()
+        assert status() == "ok"
+
+
+def test_stream_reconnects_when_stalled(make_app, monkeypatch):
+    import gti.stream as S
+    monkeypatch.setattr(S, "STALL_S", 0.05)
+    monkeypatch.setattr(S, "FLUSH_S", 0.01)
+    calls = {"n": 0}
+
+    def opener():
+        calls["n"] += 1
+        for _ in range(50):
+            time.sleep(0.01)
+            yield ":keep-alive\n"
+
+    app = make_app(None, stream_opener=opener)
+    st = app.state.stream
+    th = threading.Thread(target=st.run, daemon=True)
+    th.start()
+    time.sleep(0.5)
+    st.stop()
+    th.join(5)
+    with app.state.db.conn() as c:
+        err = c.execute("SELECT last_error FROM sources WHERE id='checkpoint_map'").fetchone()[0]
+    assert calls["n"] >= 1 and "StreamStalled" in err and "no attacks" in err
+
+
 def test_stream_reconnects_and_reports_errors(make_app):
     calls = {"n": 0}
 
