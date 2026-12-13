@@ -8,6 +8,7 @@ Every record carries its source and an **observation type**:
 | `sensor_network_observation` | A sensor network (GreyNoise) recorded a real session against one of *its* sensors. |
 | `third_party_report` | A provider lists the IP as malicious. **Not proof** that the IP attacked anything. |
 | `vendor_telemetry` | A security vendor (Check Point, Radware) publishes attacks its own sensors/customers saw, as shown on its public threat map. Area-level, no IPs. |
+| `reference_catalog` | Not about IPs at all: a reference list used to label other data (CISA KEV marks CVEs as exploited in the wild). |
 
 | Source | Type | Key needed | Interval | Shown as |
 |---|---|---|---|---|
@@ -18,6 +19,8 @@ Every record carries its source and an **observation type**:
 | AbuseIPDB blacklist | third-party report (reported attacker) | **yes**, free account at abuseipdb.com | 24 h | dots, IP detail, per-IP report lookups |
 | DShield (SANS Internet Storm Center) | third-party report: top attacking IPs from thousands of firewalls and sensors; only IPs seen in the last 3 days by at least 5 different targets | no | 6 h | dots, IP detail |
 | abuse.ch ThreatFox | third-party report: malware C2 and payload servers (IP:port, malware family), last 7 days, confidence 50% or more | **yes**, free Auth-Key from auth.abuse.ch (starts off; switches on when you save a key) | 1 h | dots, IP detail |
+| abuse.ch URLhaus | third-party report: malware download sites added in the last 3 days (newest 1,000 from the `urls/recent` API), with malware family from the tags; only URLs on a bare IP address, and none URLhaus saw go offline | **yes**, the same abuse.ch Auth-Key as ThreatFox (a key saved on ThreatFox is used automatically; starts off) | 1 h | dots (malware download site), IP detail |
+| CISA Known Exploited Vulnerabilities | reference catalog: CVEs known to be exploited in the wild, with "known ransomware campaign use" | no | 12 h | "exploited in the wild" / "ransomware" tags on exploits and CVEs (no dots) |
 | Local sensor (this host) | direct observation: SSH auth failures, UFW blocks from the systemd journal | no | 1 min | dots + arcs to your location |
 | GreyNoise global sensor network | sensor-network observation, attacker area to GreyNoise sensor, MITRE tactic | no | 1 min | arcs + sensor diamonds |
 | Remote sensors, web logs (yours) | exploit attempts against your own web servers: the CVE and exact attacker IP, from nginx/Apache access logs read by the sensor agent (`--web-log`); generic injection/traversal as a lower category | no | live (seconds) | dots, arcs to the sensor, "Exploits on your sensors" list |
@@ -128,6 +131,35 @@ This means attacks **aimed at** AI software. None of the sources reports whether
 out an attack, so the platform does not claim that. Per-IP exploit names are not available: the vendors that name
 exploits (Check Point) do not publish attacker IPs, and the IP feeds do not name exploits. AbuseIPDB categories
 (e.g. "SQL injection", "Web app attack") are the closest per-IP equivalent.
+
+### Exploited in the wild (CISA KEV)
+
+With the **CISA Known Exploited Vulnerabilities** source on, every CVE the dashboard shows is checked against the
+catalog: in **Top exploits (Check Point)** and **Exploits on your sensors**, in arc details and Live feed → Attacks,
+and among the CVEs Shodan InternetDB matched on an IP. A CVE on the list turns red and gets an **exploited in the
+wild** badge, plus **ransomware** when CISA records known use in ransomware campaigns; hover it for the
+vulnerability name and the date CISA added it. The catalog is fetched every 12 h from cisa.gov, or from CISA's own
+copy on GitHub (`cisagov/kev-data`) when cisa.gov refuses the request. A catalog that comes back much smaller
+(under 90% of the stored one) or under 500 entries is rejected and the stored one kept. Switching the source off
+removes the tags at once; it never adds dots or changes scores.
+
+KEV is a list of vulnerabilities CISA has evidence of being exploited, not a list of everything that is being
+exploited: a CVE without the badge may still be attacked.
+
+## Malware download sites (URLhaus)
+
+URLhaus lists URLs that served malware (bot binaries for routers and cameras, Windows loaders and droppers). The
+platform asks the URLhaus API for the newest additions (last 3 days, at most 1,000 URLs) once an hour; abuse.ch asks
+for no more than one dump download per 5 minutes, and the API is polled well below that. Only URLs whose host is an
+IP address are plotted, as **Malware download site** dots with the port from the URL and the malware family when a
+tag names one (generic tags such as `elf`, `mips` or `32-bit` are ignored). URLs on a domain name are **not
+resolved**: a DNS lookup would send a query for an attacker-controlled name from this machine, and the answer is
+often shared hosting or a CDN, which would put an innocent IP on the map. URLs that URLhaus already saw go offline are
+left out.
+
+URLhaus uses the same free abuse.ch Auth-Key as ThreatFox. If ThreatFox already has a key, the URLhaus card says
+"Uses the abuse.ch ThreatFox key" and you only need to enable it; a key pasted on the URLhaus card wins over the
+shared one. URLhaus, ThreatFox and Feodo Tracker share one scoring group (see [SCORING.md](SCORING.md)).
 
 ## Live feed
 

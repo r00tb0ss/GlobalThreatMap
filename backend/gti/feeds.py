@@ -176,6 +176,102 @@ def parse_threatfox(body):
     return out
 
 
+# URLhaus tags that describe the file or how it was fetched, not the malware family
+URLHAUS_GENERIC_TAGS = {
+    "elf", "exe", "dll", "sh", "bash", "bat", "cmd", "ps1", "powershell", "js", "vbs", "hta", "msi", "apk", "jar", "lnk",
+    "zip", "rar", "7z", "iso", "doc", "docx", "xls", "xlsx", "pdf", "html", "txt", "ascii", "script", "python", "php",
+    "32-bit", "64-bit", "arm", "arm4", "arm5", "arm6", "arm7", "aarch64", "mips", "mipsel", "mpsl", "x86", "x86-64",
+    "x86_64", "i686", "i586", "sparc", "sh4", "m68k", "ppc", "powerpc", "arc", "ua-wget", "ua-curl", "opendir",
+    "geofenced", "encrypted", "malware", "payload", "trojan", "rat", "stealer", "loader", "botnet", "miner", "dropper",
+    "downloader", "backdoor", "ransomware", "c2", "github", "bitbucket", "discord", "cdn", "google-drive",
+}
+
+
+def _urlhaus_family(tags):
+    """First tag that names a malware family (e.g. "mirai", "AsyncRAT"), or None."""
+    for t in tags if isinstance(tags, list) else []:
+        if not isinstance(t, str):
+            continue
+        t = t.strip()
+        if (not t or not t.isprintable() or len(t) > 40 or t.lower() in URLHAUS_GENERIC_TAGS
+                or t.lower().startswith("dropped-by") or re.fullmatch(r"[A-Z]{3}", t)):
+            continue
+        return t
+    return None
+
+
+def parse_urlhaus(body):
+    """abuse.ch URLhaus `urls/recent` JSON (additions of the last 3 days, newest 1,000).
+
+    Only URLs whose host is an IP address are kept: those are plotted as malware download sites. URLs on a domain
+    name are skipped rather than resolved, because resolving them would send a DNS query for attacker-controlled
+    names from this host and often lands on shared hosting or a CDN, which would put an innocent IP on the map.
+    URLs that URLhaus already saw go offline are skipped too."""
+    from urllib.parse import urlsplit
+    data = json.loads(body)
+    if not isinstance(data, dict):
+        raise ValueError("unexpected URLhaus format")
+    status = data.get("query_status")
+    if status in ("no_results", "no_result"):
+        return []
+    if status != "ok":
+        raise ValueError("URLhaus refused the request: " + str(status or data.get("error") or "unknown")[:80] +
+                         " (check the Auth-Key)")
+    rows = data.get("urls")
+    if not isinstance(rows, list):
+        raise ValueError("unexpected URLhaus format: no urls list")
+    out = []
+    for r in rows:
+        if not isinstance(r, dict) or r.get("url_status") == "offline":
+            continue
+        ip = norm_ip(str(r.get("host") or "").strip("[]"))
+        if not ip:
+            continue
+        rec = {"ip": ip, "category": "malware_host"}
+        try:
+            u = urlsplit(str(r.get("url") or ""))
+            port = u.port or {"http": 80, "https": 443}.get(u.scheme.lower())
+        except ValueError:
+            port = None
+        if port and 0 < port < 65536:
+            rec["port"] = port
+        mal = _urlhaus_family(r.get("tags"))
+        if mal:
+            rec["malware"] = mal
+        out.append(rec)
+    return out
+
+
+_KEV_ID = re.compile(r"^CVE-\d{4}-\d{4,7}$")
+KEV_MIN_ENTRIES = 500   # the catalog has had well over 1,000 entries since 2023: fewer means a broken download
+
+
+def parse_kev(body):
+    """CISA Known Exploited Vulnerabilities catalog JSON -> list of {cve, vendor, product, name, date_added,
+    ransomware}. Not IP data: it marks CVEs that are known to be exploited in the wild."""
+    data = json.loads(body)
+    rows = data.get("vulnerabilities") if isinstance(data, dict) else None
+    if not isinstance(rows, list):
+        raise ValueError("unexpected CISA KEV format: no vulnerabilities list")
+    out, seen = [], set()
+    for r in rows:
+        if not isinstance(r, dict):
+            continue
+        cve = str(r.get("cveID") or "").strip().upper()
+        if not _KEV_ID.match(cve) or cve in seen:
+            continue
+        seen.add(cve)
+        added = str(r.get("dateAdded") or "")[:10]
+        out.append({"cve": cve, "vendor": _clean_text(r.get("vendorProject"), 80),
+                    "product": _clean_text(r.get("product"), 80), "name": _clean_text(r.get("vulnerabilityName"), 160),
+                    "date_added": added if re.fullmatch(r"\d{4}-\d{2}-\d{2}", added) else None,
+                    "ransomware": str(r.get("knownRansomwareCampaignUse") or "").strip().lower() == "known"})
+    if len(out) < KEV_MIN_ENTRIES:
+        raise ValueError(f"CISA KEV catalog has only {len(out)} valid entries (expected over {KEV_MIN_ENTRIES}); "
+                         "truncated or changed format, previous catalog kept")
+    return out
+
+
 TACTICS = ("reconnaissance", "resource-development", "initial-access", "execution", "persistence",
            "privilege-escalation", "defense-evasion", "credential-access", "discovery", "lateral-movement",
            "collection", "command-and-control", "exfiltration", "impact")
@@ -354,6 +450,20 @@ FEEDS = {
                       desc="Malware command-and-control and payload servers (IP and port) shared in the last 7 days, with "
                            "the malware family. Only IOCs rated 50% confidence or higher. Needs a free Auth-Key from "
                            "auth.abuse.ch, which you paste here; the source switches on once a key is saved."),
+    "urlhaus": dict(name="abuse.ch URLhaus", url="https://urlhaus-api.abuse.ch/v1/urls/recent/limit/1000/",
+                    parse=parse_urlhaus, weight=70, interval=3600, key="Auth-Key", shares_key="threatfox",
+                    desc="Malware download sites: servers handing out malware (bot binaries, loaders, droppers) added to "
+                         "URLhaus in the last 3 days (newest 1,000), with the malware family when tagged. Only URLs on a "
+                         "bare IP address are plotted; URLs on a domain name are not resolved. Uses the same free abuse.ch "
+                         "Auth-Key as ThreatFox: a key saved on ThreatFox is used here too, or paste one here."),
+    "cisa_kev": dict(name="CISA Known Exploited Vulnerabilities",
+                     url="https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
+                     # CISA's own copy on GitHub, used when cisa.gov refuses or fails (its CDN sometimes blocks scripts)
+                     mirror_url="https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json",
+                     parse=parse_kev, weight=0, interval=12 * 3600, key=None, kind="catalog",
+                     desc="The US CISA catalog of vulnerabilities known to be exploited in the wild, with a flag for use "
+                          "in ransomware campaigns. Not a map layer: it marks CVEs in the exploit lists, attack details "
+                          "and Shodan results as 'exploited in the wild'. Public, no key required."),
     "local_sensor": dict(name="Local sensor (this host)", url=None, parse=None, weight=60, interval=60, key=None,
                          kind="sensor",
                          desc="SSH login failures and UFW firewall blocks seen by this machine's own logs. "
@@ -397,15 +507,17 @@ for _src in ("local_sensor", "remote_sensors"):
     for _cat, _w in OBSERVED_WEIGHTS.items():
         WEIGHTS[f"{_src}:{_cat}"] = _w
 # Sources that largely repeat each other: the attacker-report lists share upstream data (AbuseIPDB aggregates reports
-# that blocklist.de also receives). Inside a group only the strongest listing counts in full (scoring.CORRELATED_FACTOR).
+# that blocklist.de also receives); abuse.ch trackers share reports (a ThreatFox payload server is often in URLhaus).
+# Inside a group only the strongest listing counts in full (scoring.CORRELATED_FACTOR).
 SCORE_GROUPS = {"blocklist_de": "attacker_reports", "cins": "attacker_reports",
                 "et_compromised": "attacker_reports", "abuseipdb": "attacker_reports",
-                "feodo": "abusech_c2", "threatfox": "abusech_c2"}
+                "feodo": "abusech", "threatfox": "abusech", "urlhaus": "abusech"}
 
 CATEGORIES = {   # id -> (label, observation type it comes from)
     "botnet_c2": "Botnet C2 server",
     "reported_attacker": "Reported attacker",
     "compromised_host": "Compromised host",
+    "malware_host": "Malware download site",
     "ssh_bruteforce": "SSH brute force (observed)",
     "telnet_bruteforce": "Telnet brute force (observed)",
     "blocked_connection": "Firewall block (observed)",
@@ -427,10 +539,13 @@ def observation_type(fid):
         return "sensor_network_observation"
     if kind in ("stream", "rwplay"):
         return "vendor_telemetry"
+    if kind == "catalog":
+        return "reference_catalog"
     return OBSERVATION_TYPE
 
 
 FLOW_KINDS = ("flows", "stream", "rwplay")   # sources that produce arcs (flows table), not IP indicators
+NON_IP_KINDS = FLOW_KINDS + ("catalog",)     # sources with no IP indicators (arcs, reference catalogs)
 
 
 def request_headers(feed_id, api_key):

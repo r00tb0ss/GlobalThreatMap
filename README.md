@@ -96,6 +96,8 @@ everything else is live public data.
 |---|---|---|
 | abuse.ch Feodo Tracker | Botnet command-and-control servers, malware family, C2 port | no |
 | abuse.ch ThreatFox | Malware command-and-control and payload servers with malware family | **yes** (free abuse.ch Auth-Key) |
+| abuse.ch URLhaus | Malware download sites (servers handing out bot binaries and loaders), with malware family; only URLs on a bare IP are plotted | **yes** (the same abuse.ch Auth-Key as ThreatFox; a key saved there is used here too) |
+| CISA Known Exploited Vulnerabilities | Not a map layer: marks CVEs in the exploit lists, attack details and Shodan results as "exploited in the wild", with a ransomware flag | no |
 | blocklist.de | IPs reported by fail2ban users, with the service attacked (SSH, mail, web, FTP, SIP, ...) | no |
 | CINS Army | Poorly rated IPs from the CINS sensor network | no |
 | Emerging Threats | Compromised hosts | no |
@@ -185,7 +187,7 @@ on Linux: `scripts/build-release.sh`. They are written to `dist/`, with SHA-256 
    default credentials.
 4. You land on **Sources**. The free sources are already on and fill the map within a few minutes.
 5. Optional: paste a free [AbuseIPDB](https://www.abuseipdb.com/register) API key or an
-   [abuse.ch Auth-Key](https://auth.abuse.ch/) (ThreatFox) into its card. Keys are stored on the server only and never
+   [abuse.ch Auth-Key](https://auth.abuse.ch/) (ThreatFox; URLhaus uses the same key) into its card. Keys are stored on the server only and never
    sent to the browser.
 6. Optional: under **Settings → General**, set this machine's location so attacks it observes draw arcs to it, and
    choose how long history is kept.
@@ -306,5 +308,5 @@ Licensed under the GNU General Public License v2.0 (see [LICENSE](LICENSE)).
 Bundled and used data and code: [Leaflet](https://leafletjs.com) (BSD-2-Clause),
 [Natural Earth](https://www.naturalearthdata.com) (public domain; also the source of the globe in the logo), and IP
 geolocation by [DB-IP](https://db-ip.com) (CC BY 4.0). Threat data belongs to its providers: abuse.ch (Feodo Tracker,
-ThreatFox), blocklist.de, CINS, Proofpoint Emerging Threats, AbuseIPDB, the SANS Internet Storm Center (DShield,
+ThreatFox, URLhaus), CISA (Known Exploited Vulnerabilities catalog), blocklist.de, CINS, Proofpoint Emerging Threats, AbuseIPDB, the SANS Internet Storm Center (DShield,
 CC BY-NC-SA 4.0), GreyNoise, Check Point and Radware. Follow each provider's terms of use.

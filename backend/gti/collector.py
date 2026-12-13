@@ -26,6 +26,16 @@ def default_fetcher(feed_id, api_key):
     fid, _, tag = feed_id.partition(":")
     f = F.FEEDS[fid]
     url = f["tag_lists"][tag] if tag else (f["url_for"]() if f.get("url_for") else f["url"])
+    try:
+        return _fetch(f, fid, url, api_key)
+    except Exception:
+        if tag or not f.get("mirror_url"):
+            raise
+        log.warning("source %s: %s failed, trying the official mirror", fid, url)
+        return _fetch(f, fid, f["mirror_url"], api_key)
+
+
+def _fetch(f, fid, url, api_key):
     body = f.get("body")
     req = urllib.request.Request(url, data=body.encode() if body else None, method=f.get("method", "GET"),
                                  headers=F.request_headers(fid, api_key))
@@ -185,11 +195,13 @@ class Collector:
                 c.execute("UPDATE sources SET last_success=?, last_error=NULL, last_count=? WHERE id=?",
                           (now(), len(rows) if status_count is None else status_count, fid))
         pub = sorted(new, key=lambda r: -r[11])[: self.MAX_PUBLISH]
+        kev = self.kev_map() if pub else {}
         for row in pub:
             d = dict(zip(self.FLOW_COLS, row))
             d["also_seen"] = json.loads(d["also_seen"])
             d["delay_ms"] = int(random.random() * spread_s * 1000) if spread_s else 0
             d["cves"] = intel.cves(d["attack_name"])
+            d["kev"] = self.kev_for(d["cves"], kev)
             d["ai_target"] = intel.ai_target(d["attack_name"])
             self.publish(d, kind="flow")
         return new
@@ -246,6 +258,67 @@ class Collector:
             self.db.set_setting(f"{fid}_last_at", max(e["at"] for e in fresh))
         return {"ok": True, "count": len(fresh), "new_events": len(new)}
 
+    # ---- API keys ----------------------------------------------------------
+    def api_key(self, fid, row=None):
+        """The source's own key, or else the key of the source it shares one with (URLhaus uses the abuse.ch
+        Auth-Key saved on ThreatFox)."""
+        f = F.FEEDS[fid]
+        if not f["key"]:
+            return None
+        with self.db.conn() as c:
+            if row is None:
+                row = c.execute("SELECT api_key FROM sources WHERE id=?", (fid,)).fetchone()
+            if row and row["api_key"]:
+                return row["api_key"]
+            other = f.get("shares_key")
+            r = c.execute("SELECT api_key FROM sources WHERE id=?", (other,)).fetchone() if other else None
+        return r["api_key"] if r and r["api_key"] else None
+
+    # ---- CISA KEV: a reference catalog of CVEs exploited in the wild (no IPs) ----------------------
+    KEV_SHRINK_RATIO = 0.9   # the catalog only grows (entries are very rarely withdrawn): a big drop is a bad download
+
+    def run_kev(self, fid):
+        t0 = now()
+        with self.db.conn() as c:
+            c.execute("UPDATE sources SET last_attempt=? WHERE id=?", (t0, fid))
+            prev = c.execute("SELECT COUNT(*) FROM kev").fetchone()[0]
+        try:
+            rows = F.FEEDS[fid]["parse"](self.fetcher(fid, None))
+        except Exception as e:
+            return self._fail(fid, self._describe(e, None))
+        if prev and len(rows) < prev * self.KEV_SHRINK_RATIO:
+            return self._fail(fid, f"catalog shrank from {prev} to {len(rows)} entries; rejected as suspicious, "
+                                   "previous catalog kept")
+        with self.db.tx() as c:
+            c.execute("DELETE FROM kev")
+            c.executemany("INSERT INTO kev(cve, vendor, product, name, date_added, ransomware) VALUES(?,?,?,?,?,?)",
+                          [(r["cve"], r["vendor"], r["product"], r["name"], r["date_added"], int(r["ransomware"]))
+                           for r in rows])
+            c.execute("UPDATE sources SET last_success=?, last_error=NULL, last_count=? WHERE id=?", (t0, len(rows), fid))
+        self._kev = None
+        self.version += 1
+        log.info("source %s: %d CVEs", fid, len(rows))
+        return {"ok": True, "count": len(rows), "new_events": 0}
+
+    _kev = None
+
+    def kev_map(self):
+        """{CVE: entry} from the stored KEV catalog, or {} while the source is switched off."""
+        with self.db.conn() as c:
+            on = c.execute("SELECT enabled FROM sources WHERE id='cisa_kev'").fetchone()
+            if not on or not on["enabled"]:
+                return {}
+            if self._kev is None:
+                self._kev = {r["cve"]: {"cve": r["cve"], "vendor": r["vendor"], "product": r["product"],
+                                        "name": r["name"], "date_added": r["date_added"], "ransomware": bool(r["ransomware"])}
+                             for r in c.execute("SELECT * FROM kev")}
+        return self._kev
+
+    def kev_for(self, cves, kev=None):
+        """KEV entries for the given CVE ids (those in the catalog only), in the given order."""
+        kev = self.kev_map() if kev is None else kev
+        return [kev[c] for c in cves or [] if c in kev]
+
     # ---- one run ---------------------------------------------------------
     def run_source(self, fid):
         feed = F.FEEDS[fid]
@@ -255,6 +328,8 @@ class Collector:
             return self.run_flows(fid)
         if feed.get("kind") == "rwplay":
             return self.run_radware(fid)
+        if feed.get("kind") == "catalog":
+            return self.run_kev(fid)
         if feed.get("kind") == "stream":
             return {"ok": True, "count": 0, "new_events": 0, "note": "streaming source: runs continuously"}
         if feed.get("kind") == "remote":
@@ -263,13 +338,14 @@ class Collector:
         with self.db.conn() as c:
             src = c.execute("SELECT * FROM sources WHERE id=?", (fid,)).fetchone()
             c.execute("UPDATE sources SET last_attempt=? WHERE id=?", (t0, fid))
-        if feed["key"] and not src["api_key"]:
+        key = self.api_key(fid, src)
+        if feed["key"] and not key:
             return self._fail(fid, "API key not configured")
         try:
-            body = self.fetcher(fid, src["api_key"])
+            body = self.fetcher(fid, key)
             records = feed["parse"](body)
         except Exception as e:  # network error, HTTP error, parse error: all recorded, none fatal
-            return self._fail(fid, self._describe(e, src["api_key"]))
+            return self._fail(fid, self._describe(e, key))
 
         # de-duplicate by (ip, category)
         seen, uniq = set(), []

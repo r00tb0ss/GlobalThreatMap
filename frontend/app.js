@@ -5,7 +5,7 @@
   const S = { csrf: null, setup: false, view: "map", sources: [], map: null, layer: null, markers: new Map(),
               selected: null, paused: false, ws: null, wsRetry: 1000, mapTimer: null, settings: null };
   const CAT = { botnet_c2: "Botnet C2 server", reported_attacker: "Reported attacker", compromised_host: "Compromised host",
-                ssh_bruteforce: "SSH brute force (observed)", telnet_bruteforce: "Telnet brute force (observed)",
+                malware_host: "Malware download site", ssh_bruteforce: "SSH brute force (observed)", telnet_bruteforce: "Telnet brute force (observed)",
                 blocked_connection: "Firewall block (observed)",
                 honeypot_access: "Logged in to a honeypot (observed)", honeypot_command: "Ran commands on a honeypot (observed)",
                 malware_download: "Downloaded malware to a honeypot (observed)", proxy_abuse: "Tried to tunnel through a honeypot (observed)",
@@ -15,9 +15,10 @@
   const COLOR = { botnet_c2: "#ff4d6d", ssh_bruteforce: "#38d9ff", blocked_connection: "#69db7c",
                   compromised_host: "#c77dff", reported_attacker: "#ffa94d",
                   telnet_bruteforce: "#e8590c", honeypot_access: "#ffd43b", honeypot_command: "#748ffc", malware_download: "#ff6b6b", proxy_abuse: "#3bc9db",
-                  web_exploit: "#e64980", web_attack: "#fd7e14", ai_agent: "#d0bfff" };
+                  web_exploit: "#e64980", web_attack: "#fd7e14", ai_agent: "#d0bfff",
+                  malware_host: "#a9e34b" };
   // most serious first: this decides which colour a dot with several categories gets
-  const CAT_PRIORITY = ["botnet_c2", "ai_agent", "malware_download", "web_exploit", "honeypot_command", "honeypot_access", "web_attack", "ssh_bruteforce", "telnet_bruteforce",
+  const CAT_PRIORITY = ["botnet_c2", "ai_agent", "malware_download", "malware_host", "web_exploit", "honeypot_command", "honeypot_access", "web_attack", "ssh_bruteforce", "telnet_bruteforce",
                         "proxy_abuse", "blocked_connection", "compromised_host", "reported_attacker"];
   const primaryCat = (cats) => CAT_PRIORITY.find((c) => cats.includes(c)) || cats[0];
   // MITRE ATT&CK tactic colours for sensor-network arcs (GreyNoise)
@@ -43,6 +44,23 @@
     checkpoint_map: ["Check Point", CP_TYPE, "attack_type"],
     radware_map: ["Radware (playback)", RW_TYPE, "attack_type"],
   };
+  // sources that put IP dots on the map: not arc sources and not reference catalogs (CISA KEV)
+  const isIpSrc = (s) => !ARC_SRC[s.id] && s.observation_type !== "reference_catalog";
+  // a CVE id, marked when CISA lists it as exploited in the wild (KEV), with a ransomware flag
+  const kevTip = (e) => "CISA KEV: exploited in the wild" + (e.name ? " \u00b7 " + e.name : "") + (e.date_added ? " (listed " + e.date_added + ")" : "") +
+    (e.ransomware ? " \u00b7 known use in ransomware campaigns" : "");
+  const kevBadges = (e) => [el("span", { class: "badge b-kev", title: kevTip(e) }, "exploited in the wild"),
+    ...(e.ransomware ? [el("span", { class: "badge b-ransom", title: kevTip(e) }, "ransomware")] : [])];
+  // compact: the CVE only (red when in KEV); the badges then go on a line of their own (kevLine), for narrow panels
+  function cveChips(cves, kev, max, lead, compact) {
+    const k = new Map((kev || []).map((e) => [e.cve, e]));
+    return (cves || []).slice(0, max || cves.length).map((c) => {
+      const e = k.get(c);
+      if (!e) return el("span", { class: "ex-cve" }, (lead || "") + c);
+      return el("span", { class: "ex-cve kev", title: kevTip(e) }, (lead || "") + c, ...(compact ? [] : kevBadges(e)));
+    });
+  }
+  const kevLine = (kev) => ((kev || []).length ? el("div", { class: "ex-kev" }, ...kevBadges(kev[0])) : null);
   const flowStyle = (f) => {
     const [srcLabel, pal, field] = ARC_SRC[f.source] || ["?", {}, "attack_type"];
     const key = f[field] || f.attack_type || f.tactic;
@@ -220,7 +238,7 @@
     const title = (t, sep) => el("div", { class: "lg-title" + (sep === false ? "" : " lg-sep") }, t);
     const note = (t) => el("div", { class: "lg-note" }, t);
     const rows = [title("IP dots (exact addresses)", false), chk("Show IP dots", ...flag("ip"))];
-    const ipSources = (S.sources || []).filter((s) => !ARC_SRC[s.id]);
+    const ipSources = (S.sources || []).filter(isIpSrc);
     if (ipSources.length) {
       rows.push(note("Sources"));
       for (const s of ipSources) rows.push(chk(s.name + (s.enabled ? "" : " (off in Sources)"), ...setIn(S.hideSrc, s.id)));
@@ -517,10 +535,10 @@
     const box = $("top-myex"); if (!box) return;
     let d; try { d = await api("/api/exploits?minutes=60"); } catch (_) { return; }
     if (!d.exploits.length) { box.replaceChildren(); return; }
-    const row = (e) => el("div", { class: "ex-row", title: e.name + " \u00b7 " + e.ips + " attacker IP" + (e.ips === 1 ? "" : "s") },
-      el("span", { class: "ex-name" }, e.name.replace(/^CVE-\d{4}-\d+\s*/, "")), ...e.cves.slice(0, 1).map((c) => el("span", { class: "ex-cve" }, c)),
-      el("span", { class: "lg-count" }, e.count.toLocaleString() + (e.ips > 1 ? " \u00b7 " + e.ips + " IPs" : "")));
-    box.replaceChildren(el("div", { class: "lg-title lg-sep" }, "Exploits on your sensors, last hour"), ...d.exploits.slice(0, 6).map(row),
+    const row = (e) => [el("div", { class: "ex-row", title: e.name + " \u00b7 " + e.ips + " attacker IP" + (e.ips === 1 ? "" : "s") },
+      el("span", { class: "ex-name" }, e.name.replace(/^CVE-\d{4}-\d+\s*/, "")), ...cveChips(e.cves, e.kev, 1, "", true),
+      el("span", { class: "lg-count" }, e.count.toLocaleString() + (e.ips > 1 ? " \u00b7 " + e.ips + " IPs" : ""))), kevLine(e.kev)];
+    box.replaceChildren(el("div", { class: "lg-title lg-sep" }, "Exploits on your sensors, last hour"), ...d.exploits.slice(0, 6).flatMap(row).filter(Boolean),
       el("div", { class: "lg-note" }, "Real requests to your own servers, with the attacker's IP: click one in the live feed to investigate."));
   }
 
@@ -528,15 +546,16 @@
   function renderExploits(top, ai) {
     const box = $("top-ex"); if (!box) return;
     if (!top.length) { box.replaceChildren(); return; }
-    const row = (e) => el("div", { class: "ex-row", title: e.name },
+    const row = (e) => [el("div", { class: "ex-row", title: e.name },
       el("span", { class: "ex-name" }, e.name.replace(/\s*\((?:CVE|MS)[^)]*\)\s*$/, "")),
-      ...e.cves.slice(0, 1).map((c) => el("span", { class: "ex-cve" }, c)), el("span", { class: "lg-count" }, e.count.toLocaleString()));
-    const parts = [el("div", { class: "lg-title lg-sep" }, "Top exploits (Check Point)"), ...top.slice(0, 6).map(row)];
+      ...cveChips(e.cves, e.kev, 1, "", true), el("span", { class: "lg-count" }, e.count.toLocaleString())), kevLine(e.kev)];
+    const parts = [el("div", { class: "lg-title lg-sep" }, "Top exploits (Check Point)"), ...top.slice(0, 6).flatMap(row).filter(Boolean)];
     parts.push(el("div", { class: "lg-title lg-sep" }, "Attacks on AI software"));
     if (ai.length) parts.push(...ai.slice(0, 5).map((e) => el("div", { class: "ex-row", title: e.name },
       el("span", { class: "badge b-ai" }, e.ai_target), el("span", { class: "ex-name" }, e.name), el("span", { class: "lg-count" }, e.count.toLocaleString()))));
     else parts.push(el("div", { class: "lg-note" }, "None detected in the last hour."));
     parts.push(el("div", { class: "lg-note" }, "Exploits aimed at AI/ML products (LangChain, Langflow, MLflow, Ollama…). No source reports whether an attacker used AI."));
+    if (top.some((e) => (e.kev || []).length)) parts.push(el("div", { class: "lg-note" }, "\u201cExploited in the wild\u201d: on CISA\u2019s Known Exploited Vulnerabilities list; \u201cransomware\u201d: known use in ransomware campaigns."));
     box.replaceChildren(...parts);
   }
 
@@ -552,7 +571,7 @@
     const row = (k, v) => { if (v != null && v !== "" && !(Array.isArray(v) && !v.length)) dl.append(el("dt", {}, k), el("dd", {}, ...(Array.isArray(v) ? v : [String(v)]))); };
     row("Type", [el("i", { class: "dot", style: "background:" + color }), " " + label]);
     row("Attack / exploit", f.attack_name);
-    row("CVE", (f.cves || []).join(", "));
+    row("CVE", (f.cves || []).length ? cveChips(f.cves, f.kev).flatMap((x, i) => (i ? [" ", x] : [x])) : null);
     if (f.ai_target) row("Aimed at AI software", el("span", { class: "badge b-ai" }, f.ai_target));
     row("From (attacker area)", from + (f.source === "greynoise_map" ? " (city level)" : f.source === "checkpoint_map" ? " (region level)" : " (country level)"));
     row("To (target)", to || "not disclosed by the source");
@@ -757,9 +776,12 @@
       else {
         row("Open ports", chips(d.ports.map((p) => { const s = (PORT_NAMES[p] || ""); return p + (s ? " " + s : ""); })));
         row("Software", chips(d.cpes.map((c) => c.replace(/^cpe:\/[aho]:/, "").replace(/:/g, " "))));
-        row("Known CVEs", d.vulns.length ? [el("span", { class: "ex-cve" }, d.vulns.length + ": "), d.vulns.slice(0, 25).join(", ") + (d.vulns.length > 25 ? " …" : "")] : null);
+        const kevIds = new Set((d.kev || []).map((e) => e.cve));
+        row("Known CVEs", d.vulns.length ? [el("span", { class: "ex-cve" }, d.vulns.length + ": "), d.vulns.filter((v) => !kevIds.has(v)).slice(0, 25).join(", ") + (d.vulns.length - kevIds.size > 25 ? " …" : "")] : null);
+        if (kevIds.size) row("Exploited in the wild", cveChips([...kevIds], d.kev).flatMap((x, i) => (i ? [" ", x] : [x])));
         row("Tags", chips(d.tags)); row("Hostnames", d.hostnames.join(", "));
-        parts.push(dl, el("p", { class: "muted small" }, "What Shodan's own scans found listening on this host. Known CVEs are matched from software versions, not confirmed exploits."));
+        parts.push(dl, el("p", { class: "muted small" }, "What Shodan's own scans found listening on this host. Known CVEs are matched from software versions, not confirmed exploits." +
+          (kevIds.size ? " \u201cExploited in the wild\u201d lists those of them on CISA\u2019s Known Exploited Vulnerabilities catalog: attackers use them, so patch these first." : "")));
       }
     } else if (id === "greynoise") {
       if (!d.found) parts.push(el("p", { class: "muted small" }, (d.message || "Not seen scanning the internet") + ". It is not a known mass scanner, so its activity is more targeted or low-volume."));
@@ -879,7 +901,8 @@
       el("td", {}, from + " \u2192 " + (to || "target not disclosed")),
       el("td", {}, el("i", { class: "dot", style: "background:" + color }), " ", label),
       el("td", {}, ...(f.ai_target ? [el("span", { class: "badge b-ai" }, "AI target: " + f.ai_target)] : []),
-        name, ...(f.cves || []).filter((c) => !name.includes(c)).map((c) => el("span", { class: "ex-cve" }, " " + c))),
+        name, ...cveChips((f.cves || []).filter((c) => !name.includes(c)), f.kev, 0, " "),
+        ...((f.cves || []).filter((c) => name.includes(c)).some((c) => (f.kev || []).some((e) => e.cve === c)) ? [" ", ...kevBadges(f.kev[0])] : [])),
       el("td", {}, f.count.toLocaleString()), el("td", {}, srcLabel));
     tr.addEventListener("click", () => { show("map"); showArcDetail(f); });
     return tr;
@@ -981,7 +1004,7 @@
   }
   function fillSourceSelect() {
     const sel = $("f-source"), cur = sel.value, arcs = feedKind() === "attacks";
-    const list = (S.sources || []).filter((s) => (arcs ? inAttacks(s.id) : !ARC_SRC[s.id]));
+    const list = (S.sources || []).filter((s) => (arcs ? inAttacks(s.id) : isIpSrc(s)));
     sel.replaceChildren(el("option", { value: "" }, "All sources"), ...list.map((s) => el("option", { value: s.id }, s.name)));
     sel.value = list.some((s) => s.id === cur) ? cur : "";
   }
@@ -1049,7 +1072,7 @@
     const day = (s) => new Date(s * 1000).toDateString() !== new Date().toDateString() ? " tomorrow" : "";
     const parts = [];
     for (const s of list) {
-      if (ARC_SRC[s.id] || !s.enabled || (src && s.id !== src)) continue;
+      if (!isIpSrc(s) || !s.enabled || (src && s.id !== src)) continue;
       if (s.id === "local_sensor") { if (s.status !== "unavailable") parts.push(s.name + ": continuous (checked every minute)"); continue; }
       if (s.next_run == null) continue;
       parts.push(s.name + ": " + (s.next_run <= Date.now() / 1000 + 30 ? "due now" : t(s.next_run) + day(s.next_run)) +
@@ -1148,7 +1171,7 @@
     const d = await api("/api/sources"); S.sources = d.sources;
     {   // the map's filter applies to IP dots only: arc sources have their own legend toggles
       const sel = $("m-source"), cur = sel.value;
-      sel.replaceChildren(el("option", { value: "" }, "All sources"), ...d.sources.filter((s) => !ARC_SRC[s.id]).map((s) => el("option", { value: s.id }, s.name)));
+      sel.replaceChildren(el("option", { value: "" }, "All sources"), ...d.sources.filter(isIpSrc).map((s) => el("option", { value: s.id }, s.name)));
       sel.value = cur;
     }
     fillSourceSelect();
@@ -1178,7 +1201,7 @@
       if (!s.enabled) refresh.disabled = true;
       const card = el("div", { class: "card wide src" },
         el("div", { class: "row" }, el("strong", {}, s.name), el("span", { class: "pill st-" + s.status }, s.status.replace("_", " ")),
-          s.requires_key ? el("span", { class: "pill" }, "API key required") : el("span", { class: "pill" }, "No key needed")),
+          s.requires_key ? el("span", { class: "pill" }, s.key_from ? "Uses the " + s.key_from + " key" : "API key required") : el("span", { class: "pill" }, "No key needed")),
         el("p", { class: "muted small" }, s.description),
         el("p", { class: "small" }, "Last success: " + fmtTime(s.last_success) + " (" + ago(s.last_success) + ") · records: " + s.record_count +
           " · every " + Math.round(s.interval_seconds / 3600) + "h · weight " + s.weight),

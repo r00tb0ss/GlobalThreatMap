@@ -66,6 +66,8 @@ SOURCE_MEANING = {
                "of at least 5 different networks logged scans or attacks from it. This includes some research "
                "scanners, so on its own it is not proof of malicious intent.",
     "threatfox": "Listed by abuse.ch ThreatFox as malware infrastructure (a command-and-control or payload server).",
+    "urlhaus": "Listed by abuse.ch URLhaus as a malware download site: it served a malware file in the last few days "
+               "(often a bot binary that infected devices fetch). Usually a compromised or rented server.",
 }
 
 # AbuseIPDB report categories (https://www.abuseipdb.com/categories)
@@ -196,6 +198,10 @@ def activity(indicators, events):
                 text = (f"Runs a {r['malware']} botnet command-and-control (C2) server"
                         + (f" on port {r['port']}" if r.get("port") else "")
                         + ": computers infected with " + r["malware"] + " connect to it for commands.")
+            elif src == "urlhaus" and (r.get("malware") or r.get("port")):
+                text = ("Listed by abuse.ch URLhaus as a malware download site: it served "
+                        + (r["malware"] + " malware" if r.get("malware") else "a malware file")
+                        + (f" over port {r['port']}" if r.get("port") else "") + " in the last few days.")
             out.append({"what": text + status, "source": src, "observation_type": obs, "kind": "reported"})
         tags = [t for t in (r.get("tags") or "").split(",") if t in BLOCKLIST_DE_LISTS]
         if tags:
@@ -249,6 +255,8 @@ def short_activity(source, category, malware=None, port=None, tags=None, detail=
         return f"Blocked connection to {me}" + (f" on port {port} ({svc})" if svc else f" on port {port}" if port else "")
     if category == "compromised_host":
         return "Compromised host used for attacks"
+    if category == "malware_host":
+        return f"Serves {malware + ' ' if malware else ''}malware downloads{f' (port {port})' if port else ''}"
     attacks = [TAG_SHORT[t] for t in tags if t not in ("bots", "strongips")]
     extra = [TAG_SHORT[t] for t in tags if t in ("bots", "strongips")]
     if attacks:
