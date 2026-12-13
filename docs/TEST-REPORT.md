@@ -1,4 +1,4 @@
-# Test report: Global Threat Intel 1.9.5
+# Test report: Global Threat Intel 1.10.0
 
 Date: 2026-11-18. Tested application version: **1.2.0** (release archives in `dist/`, checksums in `dist/SHA256SUMS`).
 1.1.0 added the Check Point and Radware arc sources; 1.2.0 adds the "What this IP is doing" panel, host details (reverse DNS, network blocks, neighbours), blocklist.de
@@ -39,7 +39,7 @@ fresh), and there is no real network interface or router in front of it.
 What *was* verified for ARM64: `pip download --only-binary --platform manylinux2014_aarch64` resolved every dependency for
 CPython 3.11, 3.12, 3.13 and (since 1.2.1) 3.14 (no source builds needed), and those wheels are bundled in the offline package.
 
-## Automated tests: 157 passed, 1 skipped, 0 failed (1.9.5)
+## Automated tests: 163 passed, 1 skipped, 0 failed (1.10.0)
 
 Run on Windows/Python 3.13 and on Ubuntu 26.04/Python 3.14 (1.2.1); 1.2.0 also on Ubuntu 24.04/Python 3.12.
 
@@ -111,6 +111,27 @@ no third-party URLs, vendored-file integrity. `shellcheck -S warning` is clean o
     replay). They now load at start and refresh every minute.
 21. Replay was on by default and labelled "last 24h", but replayed arcs only covered the last hour and looped. Live
     is now the default; replay is labelled as a loop of recorded data with its real time ranges.
+
+## 1.10.0: AI-agent decoy (sensor agent 1.5)
+
+Ubuntu 26.04.1, 2026-12-12. Visitors used public test addresses on a local dummy interface (traffic never left the
+VM). Found in review and fixed before release: untested Raspberry Pi claims (replaced by a measured figure and an
+"untested on Pi hardware" note), IP-panel wording stronger than the evidence, the documented service ran the
+internet-facing decoy together with the main token and journal access (now its own sandboxed sensor), and slow-header
+clients could hold all 32 connection slots (now a 20 s deadline per connection).
+
+| Check | Result |
+|---|---|
+| Agent 1.5 against a clean published 1.9.5 | As documented: the ai_agent event rejected, the exploit event kept ("accepted 1, rejected 1") |
+| Update 1.9.5 -> 1.10.0 through the dashboard | PASS; 1.10.0 serves agent 1.5; map filter has "Likely AI agent" |
+| The exact INSTALL.md service (port 80) | PASS: runs as a DynamicUser with only CAP_NET_BIND_SERVICE, `--no-journal`, the full sandbox incl. `SystemCallFilter=@system-service` |
+| Visitor reads robots.txt, follows the note with the sum | PASS: "Likely AI agent (high)", lure named, reaction time and request cadence |
+| Same token from another address, no sum | PASS: "(medium)", names the address that read the lure |
+| Endpoint without a valid token | PASS: not reported |
+| Exploit against the decoy; LAN visitor | PASS: web_exploit (Log4Shell); LAN logged on the sensor only (review run) |
+| 200 simultaneous connections | PASS: still answers; agent and decoy about 30 MB RSS (review run) |
+| Client sending one header byte every 2 s | PASS: cut off after 20 s while others are served |
+| IP panel | PASS: "a strong signal, not proof" |
 
 ## 1.9.5: DShield after midnight UTC, shrink guard recovers
 
