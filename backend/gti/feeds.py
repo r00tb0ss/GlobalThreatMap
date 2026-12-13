@@ -12,6 +12,24 @@ OBSERVATION_TYPE = "third_party_report"
 MAX_BODY = 25 * 1024 * 1024
 
 
+class FeedFormatError(ValueError):
+    """A feed answered with something other than the expected JSON (empty body, HTML page, truncated text)."""
+
+
+def load_json(body, provider, empty_hint=""):
+    """json.loads with a readable error instead of a bare JSONDecodeError ('Expecting value: line 1 column 1')."""
+    text = body if isinstance(body, str) else (body or b"").decode("utf-8", "replace")
+    if not text.strip():
+        raise FeedFormatError(f"{provider} returned an empty response (no JSON)" + (f"; {empty_hint}" if empty_hint else "")
+                              + "; previous data kept")
+    try:
+        return json.loads(text)
+    except ValueError:
+        head = " ".join(text.lstrip()[:80].split())
+        kind = "an HTML page" if head[:1] == "<" else "a non-JSON response"
+        raise FeedFormatError(f"{provider} returned {kind} instead of JSON (starts: {head!r}); previous data kept") from None
+
+
 def norm_ip(text):
     """Return canonical global IP string or None."""
     try:
@@ -41,7 +59,7 @@ def parse_plain_ip_list(body, category):
 
 
 def parse_feodo(body):
-    data = json.loads(body)
+    data = load_json(body, "Feodo Tracker")
     if isinstance(data, dict):
         data = data.get("blocklist", data.get("data"))
     if not isinstance(data, list):
@@ -73,7 +91,7 @@ def parse_et_compromised(body):
 
 
 def parse_abuseipdb(body):
-    data = json.loads(body)
+    data = load_json(body, "AbuseIPDB")
     rows = data.get("data") if isinstance(data, dict) else None
     if not isinstance(rows, list):
         raise ValueError("unexpected AbuseIPDB format: no data list")
@@ -114,7 +132,7 @@ def parse_dshield(body, today=None):
     """SANS ISC / DShield `sources/attacks` JSON: [{"ip", "attacks" (distinct targets that reported it),
     "count" (reports), "firstseen", "lastseen"}]. Keeps IPs seen recently by several targets."""
     import datetime as _dt
-    data = json.loads(body)
+    data = load_json(body, "DShield")
     if not isinstance(data, list):
         raise ValueError("unexpected DShield format: not a list")
     today = today or _dt.datetime.now(_dt.timezone.utc).date()
@@ -140,7 +158,7 @@ THREATFOX_MIN_CONFIDENCE = 50   # ThreatFox rates each IOC 0-100; below this is 
 def parse_threatfox(body):
     """abuse.ch ThreatFox `get_iocs` JSON. Keeps ip:port IOCs of reasonable confidence: botnet C2 servers become
     "botnet_c2" (with malware family and port), other malware infrastructure (payload delivery) "reported_attacker"."""
-    data = json.loads(body)
+    data = load_json(body, "ThreatFox")
     if not isinstance(data, dict):
         raise ValueError("unexpected ThreatFox format")
     status = data.get("query_status")
@@ -193,7 +211,7 @@ def parse_greynoise_beacons(body):
     Returns (generated_at_epoch_or_None, flows). Entries with invalid coordinates, unknown tactics or
     bad counts are dropped. An empty beacon list is valid (quiet minute); a missing list is a format change.
     """
-    data = json.loads(body)
+    data = load_json(body, "GreyNoise")
     if not isinstance(data, dict) or not isinstance(data.get("beacons"), list):
         raise ValueError("unexpected GreyNoise format: no beacons list")
     gen = None
@@ -296,7 +314,7 @@ def parse_radware(body):
     The response is a list of per-second batches. Radware schedules these for playback: timestamps are display
     times assigned by Radware and extend into the future, so they are NOT used as attack times by this platform.
     """
-    data = json.loads(body)
+    data = load_json(body, "Radware", "Radware answers HTTP 204 No Content while its live map is down for maintenance")
     if not isinstance(data, list):
         raise ValueError("unexpected Radware format: not a list")
     out = []

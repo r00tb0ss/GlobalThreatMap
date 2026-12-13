@@ -144,6 +144,34 @@ def test_radware_bad_response_flags_error(make_app):
     app = make_app(lambda f, k: "<html>maintenance</html>")
     r = app.state.collector.run_source("radware_map")
     assert r["ok"] is False
+    assert "HTML page instead of JSON" in r["error"] and "JSONDecodeError" not in r["error"]
+
+
+def test_radware_empty_response_keeps_last_data(make_app):
+    """Dec 2026 regression: during maintenance Radware answers HTTP 204 with an empty body. That surfaced as
+    'JSONDecodeError: Expecting value: line 1 column 1 (char 0)'. It must give a clear error and keep stored arcs."""
+    bodies = iter([rw_body([("BG", "IL", "scanners", "2026-11-17T23:58:11")]), "", "  \n", b""])
+    app = make_app(lambda f, k: next(bodies))
+    c = app.state.collector
+    assert c.run_source("radware_map")["ok"] is True
+    for _ in range(3):
+        r = c.run_source("radware_map")
+        assert r["ok"] is False
+        assert "Radware returned an empty response" in r["error"] and "maintenance" in r["error"]
+        assert "previous data kept" in r["error"] and "JSONDecodeError" not in r["error"]
+    with app.state.db.conn() as cx:
+        assert cx.execute("SELECT COUNT(*) FROM flows WHERE source='radware_map'").fetchone()[0] == 1
+        src = cx.execute("SELECT last_success, last_count, last_error FROM sources WHERE id='radware_map'").fetchone()
+    assert src["last_success"] and src["last_count"] == 1 and "empty response" in src["last_error"]
+
+
+@pytest.mark.parametrize("parse", [F.parse_feodo, F.parse_abuseipdb, F.parse_dshield, F.parse_threatfox,
+                                   F.parse_greynoise_beacons, F.parse_radware])
+def test_json_feeds_explain_empty_or_html_bodies(parse):
+    for body in ("", "<!DOCTYPE html><html>Access denied</html>", "rate limit exceeded"):
+        with pytest.raises(F.FeedFormatError) as e:
+            parse(body)
+        assert "Expecting value" not in str(e.value) and "previous data kept" in str(e.value)
 
 
 # ---------------- shared ----------------
