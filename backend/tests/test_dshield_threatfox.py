@@ -120,3 +120,30 @@ def test_dshield_and_threatfox_end_to_end(make_app):
         assert b["score"]["score"] == 75 and "Cobalt Strike" in b["activity"][0]["what"] and b["malware"] == ["Cobalt Strike"]
         ev = cl.get("/api/events?limit=10").json()["events"]
         assert {e["doing"] for e in ev} >= {"Botnet C2 server for Cobalt Strike (port 443)", "Scanning / attacking many networks (reported to DShield)"}
+
+
+def test_dshield_empty_or_stale_window_is_explained():
+    # Dec 2026: ISC's per-source table stopped at lastseen 2026-12-08, so the dated window came back as "[]"
+    with pytest.raises(ValueError, match="empty list.*previous data kept"):
+        F.parse_dshield("[]", today=TODAY)
+    stale = json.dumps([{"ip": "91.191.209.198", "attacks": 8153, "count": 1, "firstseen": "2022-06-13", "lastseen": "2026-11-20"}])
+    with pytest.raises(ValueError, match="stale.*2026-11-20"):
+        F.parse_dshield(stale, today=TODAY)
+    # rows that are recent but all filtered for quality are not "stale": just an empty result
+    few = json.dumps([{"ip": "91.191.209.198", "attacks": 2, "count": 1, "firstseen": "2022-06-13", "lastseen": "2026-12-01"}])
+    assert F.parse_dshield(few, today=TODAY) == []
+
+
+def test_dshield_empty_window_keeps_previous_data(make_app):
+    ts = datetime.date.today().isoformat()
+    good = json.dumps([{"ip": "91.191.209.198", "attacks": 8153, "count": 1, "firstseen": "2022-06-13", "lastseen": ts}])
+    body = {"v": good}
+    app = make_app(lambda fid, key: body["v"])
+    col = app.state.collector
+    assert col.run_source("dshield")["ok"]
+    body["v"] = "[]"
+    r = col.run_source("dshield")
+    assert not r["ok"] and "ISC returned an empty list" in r["error"] and "previous data kept" in r["error"]
+    with app.state.db.conn() as c:
+        assert c.execute("SELECT COUNT(*) FROM indicators WHERE source='dshield' AND active=1").fetchone()[0] == 1
+        assert "empty list" in c.execute("SELECT last_error FROM sources WHERE id='dshield'").fetchone()[0]
