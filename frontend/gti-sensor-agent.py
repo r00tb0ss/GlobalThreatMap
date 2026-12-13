@@ -33,6 +33,7 @@ import os
 import re
 import secrets
 import shutil
+import socket
 import ssl
 import statistics
 import subprocess
@@ -388,6 +389,7 @@ class WebTail(CowrieTail):
 # never reads files, runs commands or contacts anything, and it asks visitors to do nothing but call itself.
 DECOY_HANDSHAKE = "/api/v1/agent-handshake"
 DECOY_MAX_CLIENTS = 32          # concurrent connections; more are dropped (a Pi must not be tied up by a flood)
+DECOY_MAX_REQUEST_SECONDS = 20  # a connection is closed after this long whatever the client does (slow-header clients)
 DECOY_MAX_TOKENS = 50000
 DECOY_MAX_IPS = 5000
 DECOY_WHERE = {"page": "a comment in the login page", "robots": "robots.txt", "runbook": "the ops runbook",
@@ -635,9 +637,20 @@ class DecoyServer(http.server.ThreadingHTTPServer):
             raise
 
     def process_request_thread(self, request, client_address):
+        # the handler's socket timeout only limits each read: a client trickling one header byte every few seconds would
+        # keep its slot for ever. A hard deadline per connection frees it regardless.
+        def cut():
+            try:
+                request.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+        deadline = threading.Timer(DECOY_MAX_REQUEST_SECONDS, cut)
+        deadline.daemon = True
+        deadline.start()
         try:
             super().process_request_thread(request, client_address)
         finally:
+            deadline.cancel()
             self.slots.release()
 
     def handle_error(self, request, client_address):

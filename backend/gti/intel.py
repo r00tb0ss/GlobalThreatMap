@@ -220,8 +220,9 @@ HONEYPOT_LONG = {
     "proxy_abuse": "Tried {n} time(s) to use a honeypot of yours as a proxy to reach other hosts.",
     "web_exploit": "Sent {n} request(s) to a web server of yours that match a known exploit (a specific vulnerability, usually with a CVE).",
     "web_attack": "Sent {n} request(s) to a web server of yours with an injection or file-traversal attack pattern.",
-    "ai_agent": ("Followed {n} instruction(s) hidden in your AI-agent decoy, text that only an AI agent acts on: this "
-                 "IP is very likely driven by an AI model (an LLM agent). 'high' means it also solved the check sum."),
+    "ai_agent": ("Followed {n} instruction(s) hidden in your AI-agent decoy. Scanners never read that text and people "
+                 "rarely act on it, so this IP is most likely driven by an AI model (an LLM agent): a strong signal, "
+                 "not proof. 'high' means it also solved the check sum."),
 }
 
 

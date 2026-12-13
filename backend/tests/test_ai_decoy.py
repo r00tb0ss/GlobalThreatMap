@@ -106,5 +106,41 @@ def test_dashboard_accepts_and_explains_ai_agent_events(authed, app):
     ev = authed.get("/api/events?source=remote_sensors").json()["events"]
     assert ev[0]["category"] == "ai_agent" and ev[0]["doing"].startswith("Took the AI-agent bait over HTTP: Likely AI agent")
     det = authed.get("/api/ip/" + ATTACKER).json()
-    assert any("driven by an AI model" in a["what"] for a in det["activity"])
+    what = " ".join(a["what"] for a in det["activity"])
+    assert "driven by an AI model" in what and "not proof" in what            # a strong signal, said as such
     assert det["score"]["breakdown"][0]["weight"] == 85
+
+
+def test_slow_clients_are_cut_off_and_free_their_slot():
+    """A client that trickles its request header byte by byte must not keep a connection slot for ever."""
+    import socket
+    import time
+    agent = _agent()
+    old = agent.DECOY_MAX_REQUEST_SECONDS
+    agent.DECOY_MAX_REQUEST_SECONDS = 1
+    st, srv = agent.start_decoy(0, "127.0.0.1")
+    try:
+        port = srv.server_address[1]
+        s = socket.create_connection(("127.0.0.1", port), timeout=5)
+        t0, closed = time.time(), False
+        for ch in b"GET / HTTP/1.0\r\nX-Slow: " + b"a" * 40:
+            try:
+                s.sendall(bytes([ch]))
+            except OSError:
+                closed = True
+                break
+            s.settimeout(0.2)
+            try:
+                if s.recv(1) == b"":
+                    closed = True
+                    break
+            except socket.timeout:
+                pass
+        s.close()
+        assert closed and time.time() - t0 < 4, "the decoy should hang up on a slow client after its deadline"
+        with urllib.request.urlopen("http://127.0.0.1:%d/robots.txt" % port, timeout=5) as r:   # and keeps serving
+            assert r.status == 200
+    finally:
+        agent.DECOY_MAX_REQUEST_SECONDS = old
+        srv.shutdown()
+        srv.server_close()

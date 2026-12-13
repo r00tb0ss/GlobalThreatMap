@@ -36,7 +36,8 @@ screen says where it came from.
     ProxyShell, ...) and generic SQL injection, command injection and path traversal. Normal traffic is never sent.
   - **AI-agent decoy** (`--ai-decoy 80`): a fake internal LLM-gateway site whose pages hide an instruction that only
     an AI agent acts on. Attackers that follow it are flagged as **likely AI agents**, with how sure the flag is, which
-    lure they took and how fast they work. Runs well on a Raspberry Pi ([setup](docs/INSTALL.md#ai-agent-decoy-optional)).
+    lure they took and how fast they work. A strong signal, not proof. Run it as its own sandboxed sensor
+    ([setup](docs/INSTALL.md#ai-agent-decoy-optional)).
   - **Any Linux machine:** SSH login failures and firewall blocks from the system journal
 - **Click any dot to investigate.** The panel shows:
   - **Host:** reverse DNS name (verified or not), region, network block, operator and network type, and how many
