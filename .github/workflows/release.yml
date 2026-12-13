@@ -1,6 +1,7 @@
 # Builds and publishes a release when a version tag is pushed:
 #   git tag -a v1.7.1 -m v1.7.1 && git push origin v1.7.1
-# A release created on GitHub (which creates its tag) works too: the packages are attached to it.
+# or from GitHub without a local clone: Actions -> Release -> Run workflow on main, with the version (e.g. 1.11.0).
+# That run tags the current main as v<version> only after the tests and build pass, then publishes the release.
 # The tag must match the VERSION file. Release notes come from docs/release-notes/<tag>.md when it exists,
 # otherwise GitHub generates them. Assets (same names the in-app updater expects):
 #   global-threat-intel-<v>.tar.gz(.sha256), global-threat-intel-<v>-offline.tar.gz(.sha256), SHA256SUMS
@@ -8,6 +9,11 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release from main, without the v (must match VERSION), e.g. 1.11.0"
+        required: true
 
 permissions:
   contents: write      # create the release and upload its assets
@@ -23,11 +29,32 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Work out the tag
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+              echo "::error::Run this workflow on main (it was run on ${GITHUB_REF})."; exit 1
+            fi
+            if ! printf '%s' "$INPUT_VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+              echo "::error::Version must look like 1.11.0 (no v)."; exit 1
+            fi
+            tag="v${INPUT_VERSION}"
+            if git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null; then
+              echo "::error::Tag ${tag} already exists."; exit 1
+            fi
+          else
+            tag="${GITHUB_REF_NAME}"
+          fi
+          echo "TAG=${tag}" >> "$GITHUB_ENV"
+
       - name: Tag must match VERSION
         run: |
           ver="$(tr -d ' \r\n' < VERSION)"
-          if [ "${GITHUB_REF_NAME}" != "v${ver}" ]; then
-            echo "::error::Tag ${GITHUB_REF_NAME} does not match VERSION (v${ver}). Bump VERSION, commit, and tag again."
+          if [ "${TAG}" != "v${ver}" ]; then
+            echo "::error::Tag ${TAG} does not match VERSION (v${ver}). Bump VERSION, commit, and tag again."
             exit 1
           fi
           grep -q "__version__ = \"${ver}\"" backend/gti/__init__.py || { echo "::error::backend/gti/__init__.py version differs from VERSION"; exit 1; }
@@ -70,21 +97,19 @@ jobs:
           done
           ls -l
 
+      - name: Create the tag (manual runs only, after tests and build passed)
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "${TAG}" -m "${TAG}" "${GITHUB_SHA}"
+          git push origin "refs/tags/${TAG}"
+
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes="docs/release-notes/${GITHUB_REF_NAME}.md"
+          notes="docs/release-notes/${TAG}.md"
           if [ -f "$notes" ]; then n=(--notes-file "$notes"); else n=(--generate-notes); fi
-          assets=(dist/*.tar.gz dist/*.tar.gz.sha256 dist/SHA256SUMS)
-          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
-            # The release was created on GitHub (which also created the tag), ideally as a pre-release so the
-            # in-app updater ignores it until the packages are attached. Attach them, then mark it latest.
-            gh release upload "${GITHUB_REF_NAME}" "${assets[@]}" --clobber
-            if [ -f "$notes" ]; then n=(--notes-file "$notes"); else n=(); fi
-            gh release edit "${GITHUB_REF_NAME}" --title "Global Threat Intel ${GITHUB_REF_NAME}" "${n[@]}" \
-              --prerelease=false --latest
-          else
-            gh release create "${GITHUB_REF_NAME}" "${assets[@]}" \
-              --title "Global Threat Intel ${GITHUB_REF_NAME}" "${n[@]}" --verify-tag
-          fi
+          gh release create "${TAG}" dist/*.tar.gz dist/*.tar.gz.sha256 dist/SHA256SUMS \
+            --title "Global Threat Intel ${TAG}" "${n[@]}" --verify-tag
