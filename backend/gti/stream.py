@@ -19,6 +19,13 @@ FLUSH_S = 10
 MAX_EVENT_BYTES = 256 * 1024   # an SSE event larger than this is dropped (a stream that never sends a blank line)
 IDLE_TIMEOUT = 90          # no bytes (not even keep-alives) for this long -> reconnect
 MAX_BUFFER = 5000          # bounded memory if the database stalls
+STALL_S = 900              # connected but no attack events for this long -> flag the source and reconnect
+                           # (Check Point normally sends several per second; Dec 2026 it kept sending keep-alives
+                           # and a frozen 'today' counter with no attacks, and the source still showed healthy)
+
+
+class StreamStalled(Exception):
+    pass
 
 
 def iter_sse(lines):
@@ -61,12 +68,24 @@ class CheckpointStream:
         self._stop = threading.Event()
         self.thread = None
         self.last_flush = time.monotonic()
+        self.last_attack = time.monotonic()   # last valid attack event (across reconnects)
+        self.today = None
+
+    def stall_message(self):
+        """Why the source is degraded while connected, or None if attacks are arriving."""
+        quiet = time.monotonic() - self.last_attack
+        if quiet < STALL_S:
+            return None
+        frozen = f"; its 'attacks today' counter is {self.today:,}" if self.today is not None else ""
+        return (f"connected, but Check Point has sent no attacks for {int(quiet // 60)} min{frozen}. "
+                "Its own map at threatmap.checkpoint.com shows the same when this is an upstream pause")
 
     # ---- event handling (also used directly by tests) ----
     def handle(self, event, data):
         if event == "attack":
             f = F.parse_checkpoint_attack(data)
             if f:
+                self.last_attack = time.monotonic()
                 with self.lock:
                     if len(self.buf) < MAX_BUFFER:
                         self.buf.append(f)
@@ -76,6 +95,7 @@ class CheckpointStream:
             except (ValueError, AttributeError):
                 return
             if isinstance(today, int) and today >= 0:
+                self.today = today
                 self.c.db.set_setting(f"{self.fid}_today", today)
 
     def flush(self, mark_ok=True):
@@ -98,6 +118,9 @@ class CheckpointStream:
                                   mark_ok=mark_ok)
         if rows:
             self.c.version += 1
+        stall = self.stall_message() if mark_ok else None
+        if stall:   # still connected, so last_success moves on, but say why no arcs arrive (status: degraded)
+            self.c._fail(self.fid, stall)
         return new
 
     # ---- connection loop ----
@@ -115,12 +138,16 @@ class CheckpointStream:
             with self.c.db.conn() as cx:
                 cx.execute("UPDATE sources SET last_attempt=? WHERE id=?", (now(), self.fid))
             failed = False
+            opened = time.monotonic()
             try:
                 for ev, data in iter_sse(self.opener()):
                     self.handle(ev, data)
                     if time.monotonic() - self.last_flush >= FLUSH_S:
                         self.flush()
-                        backoff = 10
+                        if time.monotonic() - max(opened, self.last_attack) >= STALL_S:
+                            raise StreamStalled(self.stall_message())   # a fresh connection may get attacks again
+                        if self.stall_message() is None:
+                            backoff = 10
                     if self._stop.is_set() or not self.enabled():
                         break
                 else:
